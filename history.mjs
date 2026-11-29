@@ -14,6 +14,7 @@ let H = { repos: {} } // full name -> { at, rows: [[week start (unix s), login, 
 export function loadHistory(dir) {
   file = path.join(dir, 'history.json')
   if (fs.existsSync(file)) { try { H = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (err) { console.error('history unreadable:', err.message) } }
+  yearMemo = new Map()
 }
 function save() { const tmp = file + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(H)); fs.renameSync(tmp, file) }
 
@@ -151,3 +152,49 @@ export function forgetRepos(names) {
   if (n) { save(); memo = null }
   return n
 }
+
+// One calendar year, for the Wrapped pages (wrapped.mjs): commits per person and per month, from the same weekly rows. A
+// week counts in the year that holds its middle day, as months do. Kept for the hour, like trends().
+let yearMemo = new Map()
+function yearRows(year) {
+  const key = `${year}|${Object.keys(H.repos).length}|${new Date().toISOString().slice(0, 13)}`
+  const hit = yearMemo.get(year)
+  if (hit?.key === key) return hit.v
+  const y = String(year), first = new Map(), people = new Map()
+  for (const [full, r] of Object.entries(H.repos)) for (const [w, login, c] of r.rows) {
+    if (isAutomaticAuthor(login) || blocked.has(login.toLowerCase())) continue
+    const k = login.toLowerCase(), m = monthOf(w)
+    if (!first.has(k) || m < first.get(k)) first.set(k, m)
+    if (!m.startsWith(y)) continue
+    let p = people.get(k); if (!p) people.set(k, (p = { login, commits: 0, weeks: new Set(), months: new Array(12).fill(0), repos: new Map() }))
+    p.commits += c; p.weeks.add(w); p.months[Number(m.slice(5, 7)) - 1] += c; p.repos.set(full, (p.repos.get(full) || 0) + c)
+  }
+  const v = { first, people }
+  yearMemo.set(year, { key, v })
+  return v
+}
+// one person's year, or null when they have no commit in it; `rank` is their place by commits among everyone in the year
+export function personYear(login, year, skip = () => false) {
+  const { first, people } = yearRows(year), k = String(login).toLowerCase(), p = people.get(k)
+  if (!p) return null
+  const pool = [...people.values()].filter((x) => x === p || !skip(x.login)).sort((a, b) => b.commits - a.commits)
+  return {
+    login: p.login, year: Number(year), commits: p.commits, weeks: p.weeks.size, months: p.months.slice(),
+    repos: [...p.repos].map(([name, commits]) => ({ name, commits })).sort((a, b) => b.commits - a.commits || a.name.localeCompare(b.name)),
+    since: first.get(k), rank: pool.indexOf(p) + 1, people: pool.length,
+  }
+}
+// the whole year: developers, new developers (first commit ever in the year), commits and developers per month
+export function ecosystemYear(year) {
+  const { first, people } = yearRows(year), y = String(year), devs = new Array(12).fill(0), commits = new Array(12).fill(0)
+  const repos = new Set()
+  let total = 0, fresh = 0
+  for (const [k, p] of people) {
+    total += p.commits
+    if (first.get(k)?.startsWith(y)) fresh++
+    p.months.forEach((c, i) => { if (c) { devs[i]++; commits[i] += c } })
+    for (const r of p.repos.keys()) repos.add(r)
+  }
+  return { year: Number(year), people: people.size, fresh, commits: total, repos: repos.size, devs, monthly: commits }
+}
+export const resetYearMemo = () => { yearMemo = new Map() } // tests
