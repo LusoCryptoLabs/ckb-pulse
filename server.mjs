@@ -6,7 +6,8 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import { personMarks, isAI, start, snapshot, repoDetail, propose, proposal, highlightsNow, momentumNow, earnedBy, groupOf, personDetail, bus, health, news, repoWeek, knownRepos, peopleEvents, projectsNow, personProfile, peopleIn, latestUpdates } from './pulse.mjs'
-import { trends, repoRows, arrivals, rhythm } from './history.mjs'
+import { trends, repoRows, arrivals, rhythm, personYear, ecosystemYear, loadHistory } from './history.mjs'
+import { wrappedHome, wrappedPage, wrappedOf, wrappedYear, wr, LOGIN } from './wrapped.mjs'
 import { repoBadge, personBadge, allBadge } from './badge.mjs'
 import { earnedEmblem } from './emblem.mjs'
 import { initVisits, hit, here, visits, count, mcpUse } from './visits.mjs'
@@ -113,10 +114,16 @@ function page(req, url) {
     `\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:title" content="${attr(title)}">\n<meta name="twitter:description" content="${attr(desc)}">\n<meta name="twitter:image" content="${attr(img)}">`
   return INDEX.replace('<!--og-->', tags)
 }
+// one person's Wrapped from what Pulse keeps; AI accounts are left out of everyone else's place
+const t0 = (lang) => words(lang)
+function wrappedFor(login, year) {
+  if (isAI(login)) return wrappedOf({ year, py: personYear(login, year), marks: earnedBy(login), impact: impactNow(), libs: LIBS, lessons: loadLessons(DATA_DIR, 'public-lessons.json')?.lessons || [], ai: true })
+  return wrappedOf({ year, py: personYear(login, year, isAI), marks: earnedBy(login), impact: impactNow(), libs: LIBS, lessons: loadLessons(DATA_DIR, 'public-lessons.json')?.lessons || [] })
+}
 async function shareCard(req, res, url) {
   const q = url.searchParams, lang = pick(q.get('lang')) || 'en', host = req.headers.host || 'localhost'
   let png = null
-  { const t = url.pathname.match(/^\/og\/(highlights|repo|person|fiber|use|digest|lesson)\.png$/); if (t) count('card_' + t[1], req.headers['user-agent']) }
+  { const t = url.pathname.match(/^\/og\/(highlights|repo|person|fiber|use|digest|lesson|wrapped)\.png$/); if (t) count('card_' + t[1], req.headers['user-agent']) }
   if (url.pathname === '/og/highlights.png') { const p = PERIODS.includes(q.get('p')) ? q.get('p') : 'week'; png = await card(`h|${p}|${lang}|${host}|${q.get('v') || ''}`, () => highlightsCard({ leaders: highlightsNow(), period: p, lang, host, groupOf })) }
   if (url.pathname === '/og/digest.png') { const w = weekByLabel(q.get('w') || ''); if (w) png = await card(`dg|${q.get('w')}|${lang}|${host}`, () => highlightsCard({ leaders: weekLeaders(w), period: 'week', lang, host, groupOf })) }
   if (url.pathname === '/og/repo.png') { const d = repoDetail(q.get('name') || ''); if (d) png = await card(`r|${d.name}|${lang}|${host}|${q.get('v') || ''}`, () => repoCard({ d, leaders: highlightsNow(), lang, host })) }
@@ -132,6 +139,16 @@ async function shareCard(req, res, url) {
   if (url.pathname === '/og/impact.png') {
     const t = words(lang), lib = LIBS.some((l) => l.id === q.get('lib')) ? q.get('lib') : LIBS[0].id, r = impactOf(impactNow(), lib)
     if (r) png = await card(`im|${lib}|${r.using}|${r.active}|${r.owners}|${lang}|${host}`, () => pageCard({ eyebrow: t('im.nav').toUpperCase(), title: t('im.h1', { lib: r.name }), numbers: [[r.using, t('im.k.using')], [r.active, t('og.active')], [r.owners, t('og.owners')]], line: '', lang, host }))
+  }
+  if (url.pathname === '/og/wrapped.png') {
+    const w = wr(lang), year = wrappedYear(), login = q.get('login') || ''
+    if (LOGIN.test(login)) {
+      const x = wrappedFor(login, year)
+      if (x) png = await card(`wr|${x.login}|${year}|${x.commits}|${x.weeks}|${lang}|${host}`, () => pageCard({ eyebrow: `${w('nav').toUpperCase()} · ${year}`, title: `@${x.login} · *${year}*`, numbers: [[x.commits, w('ecoCommits')], [x.weeks, w('wk')], [x.repos.length, t0(lang)('k.projects')]], line: x.repos.slice(0, 3).map((r) => r.name.split('/').pop()).join(' · '), lang, host }))
+    } else {
+      const e = ecosystemYear(year)
+      png = await card(`wre|${year}|${e.people}|${e.commits}|${lang}|${host}`, () => pageCard({ eyebrow: `${w('nav').toUpperCase()} · ${year}`, title: w('eco', { year: `*${year}*` }), numbers: [[e.people, w('ecoPeople')], [e.fresh, w('ecoFresh')], [e.repos, w('ecoRepos')]], line: w('lead'), lang, host }))
+    }
   }
   if (url.pathname === '/og/use.png') png = await card(`u|${lang}|${host}|${q.get('v') || ''}`, () => useCard({ ...useFacts(), lang, host }))
   if (url.pathname === '/og/lesson.png') { const data = loadLessons(DATA_DIR, 'public-lessons.json'), l = data?.version === 1 && Array.isArray(data.lessons) ? data.lessons.find((x) => x.id === q.get('id')) : null; if (l) png = await card(`l|${l.id}|${lang}|${host}|${q.get('v') || ''}`, () => lessonCard({ l, lang, host })) }
@@ -196,6 +213,7 @@ const OFFLINE = process.env.PULSE_OFFLINE === '1'
 if (!OFFLINE) startDigest({ leaders: highlightsNow, news, groupOf, publicUrl: PUBLIC_URL, forum: () => forumBrief(forumNow()) })
 if (!OFFLINE) startImpact({ repos: () => snapshot().repos, dir: DATA_DIR })
 if (!OFFLINE) startForum({ dir: DATA_DIR, known: knownRepos })
+if (OFFLINE) loadHistory(DATA_DIR) // the long history is read from disk only; start() loads it when polling
 // the app icon, drawn once: four cells, two lit
 const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#121212"/><rect x="1.5" y="1.5" width="6.2" height="6.2" fill="#F4F1EB"/><rect x="8.3" y="1.5" width="6.2" height="6.2" fill="#5a5a56"/><rect x="1.5" y="8.3" width="6.2" height="6.2" fill="#5a5a56"/><rect x="8.3" y="8.3" width="6.2" height="6.2" fill="#E10600"/></svg>'
 const icons = {}
@@ -374,6 +392,24 @@ function handle(req, res) {
   if (url.pathname === '/forum') {
     hit('forum', ipOf(req), req.headers['user-agent'])
     return sendText(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'public, max-age=300', vary: LANG_VARY }, forumPage({ lang: langOf(url.searchParams, req), base: baseOf(req), url: `${baseOf(req)}/forum`, data: forumNow(), group: url.searchParams.get('c') }))
+  }
+  // Wrapped: a person's year on CKB, only for a login someone asks for, never indexed (wrapped.mjs)
+  if (url.pathname === '/wrapped' || url.pathname.startsWith('/wrapped/')) {
+    const lang = langOf(url.searchParams, req), b = baseOf(req), year = wrappedYear(), asked = (url.searchParams.get('login') || '').trim().replace(/^@/, '').slice(0, 60)
+    const priv = { 'content-type': TYPES['.html'], 'cache-control': 'public, max-age=300', vary: LANG_VARY }
+    if (url.pathname === '/wrapped') {
+      if (asked && LOGIN.test(asked)) { res.writeHead(302, { location: `/wrapped/${asked}?lang=${lang}`, 'cache-control': 'no-store' }); return res.end() }
+      hit('wrapped', ipOf(req), req.headers['user-agent'])
+      return sendText(req, res, asked ? 404 : 200, priv, wrappedHome({ lang, base: b, url: `${b}/wrapped`, eco: ecosystemYear(year), asked }))
+    }
+    const m = url.pathname.match(/^\/wrapped\/([^/]+)$/)
+    let login = ''
+    try { login = m ? decodeURIComponent(m[1]) : '' } catch {}
+    const x = LOGIN.test(login) ? wrappedFor(login, year) : null
+    hit('wrapped', ipOf(req), req.headers['user-agent'])
+    if (!x) return sendText(req, res, 404, priv, wrappedHome({ lang, base: b, url: `${b}/wrapped`, eco: ecosystemYear(year), asked: login.slice(0, 39) }))
+    if (x.login !== login) { res.writeHead(301, { location: `/wrapped/${x.login}${url.search}`, 'cache-control': 'public, max-age=3600' }); return res.end() }
+    return sendText(req, res, 200, priv, wrappedPage({ lang, base: b, url: `${b}/wrapped/${x.login}`, x, eco: ecosystemYear(year), avatar: `https://avatars.githubusercontent.com/${encodeURIComponent(x.login)}?s=128` }))
   }
   if (url.pathname === '/compare') {
     hit('compare', ipOf(req), req.headers['user-agent'])
