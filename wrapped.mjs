@@ -124,7 +124,7 @@ function shell({ lang, base, url, here, title, desc, img, share, body }) {
   return `<!doctype html><html lang="${lang === 'zh' ? 'zh-CN' : lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}"><meta name="robots" content="noindex">${og}
 ${menuHead(base)}<style>${CSS}${WR_CSS}</style></head><body><main>
-${pageBar(t, { base, lang, current: '', here, share })}
+${pageBar(t, { base, lang, current: 'wrapped', here, share })}
 ${body}
 ${pageFoot(t, url)}
 </main>${menuScript(base)}</body></html>`
