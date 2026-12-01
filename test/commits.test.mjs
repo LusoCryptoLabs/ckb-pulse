@@ -12,6 +12,10 @@ process.env.GITHUB_TOKEN ||= 'test'
 
 // as on the lab on 2026-11-01: fiber's last push came on 10-30 at 11:26, then commits kept landing with no push
 const NOW = Date.parse('2026-11-01T12:00:00Z')
+// the clock stays on that day: pulse.mjs keeps 30 days of events, so on the real date these fixtures fell out of the window
+// and the test started failing on 2026-12-01
+const realNow = Date.now, START = realNow()
+Date.now = () => NOW + (realNow() - START)
 const FULL = 'nervosnetwork/fiber', OTHER = 'Ticoworld/QuotaCell', OLD = 'UTXOPlay/UTXOPlay'
 const sha = (n) => String(n).repeat(40).slice(0, 40)
 const iso = (ms) => new Date(ms).toISOString().replace('.000', '')
