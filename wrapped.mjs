@@ -19,7 +19,7 @@ export const wrappedYear = (now = Date.now()) => { const d = new Date(now); retu
 
 const WR = {
   en: {
-    nav: 'Wrapped', title: 'Your {year} on CKB', lead: 'Type a GitHub login and see a year of building on CKB: commits, projects, months, marks.',
+    nav: 'Wrapped', title: 'Your {year} on CKB', lead: 'Type a GitHub login and see a year of building on CKB: commits, projects, months, marks.', card: 'Type a GitHub login, see your year on CKB',
     login: 'GitHub login', go: 'Show my year', unknown: 'No commits by @{login} in the projects Pulse follows in {year}.',
     unknownHelp: 'Pulse counts commits to public CKB projects it follows. Check the spelling, or add a project from the menu.',
     hero: '{year} on CKB', commits: 'commits to CKB projects', weeks: 'Active in {n} of {of} weeks', best: 'Busiest month: {month}',
@@ -33,7 +33,7 @@ const WR = {
     wk: 'active weeks', months: 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
   },
   pt: {
-    nav: 'Wrapped', title: 'O teu {year} na CKB', lead: 'Escreve um login do GitHub e vê um ano a construir na CKB: commits, projetos, meses, marcas.',
+    nav: 'Wrapped', title: 'O teu {year} na CKB', lead: 'Escreve um login do GitHub e vê um ano a construir na CKB: commits, projetos, meses, marcas.', card: 'Escreve um login do GitHub, vê o teu ano na CKB',
     login: 'Login do GitHub', go: 'Ver o meu ano', unknown: 'Não há commits de @{login} nos projetos que o Pulse segue em {year}.',
     unknownHelp: 'O Pulse conta commits em projetos CKB públicos que segue. Vê se está bem escrito, ou junta um projeto pelo menu.',
     hero: '{year} na CKB', commits: 'commits em projetos CKB', weeks: 'Ativo em {n} de {of} semanas', best: 'Mês mais forte: {month}',
@@ -47,7 +47,7 @@ const WR = {
     wk: 'semanas ativas', months: 'jan fev mar abr mai jun jul ago set out nov dez',
   },
   zh: {
-    nav: '年度回顾', title: '你在 CKB 的 {year} 年', lead: '输入 GitHub 用户名，查看一年在 CKB 上的构建：提交、项目、月份、标记。',
+    nav: '年度回顾', title: '你在 CKB 的 {year} 年', lead: '输入 GitHub 用户名，查看一年在 CKB 上的构建：提交、项目、月份、标记。', card: '输入 GitHub 用户名，看你在 CKB 的一年',
     login: 'GitHub 用户名', go: '查看我的一年', unknown: '{year} 年在 Pulse 关注的项目中没有 @{login} 的提交。',
     unknownHelp: 'Pulse 统计它关注的公开 CKB 项目中的提交。请检查拼写，或从菜单添加项目。',
     hero: '{year} 年在 CKB', commits: '次提交到 CKB 项目', weeks: '{of} 周中活跃 {n} 周', best: '最忙的月份：{month}',
