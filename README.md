@@ -61,7 +61,7 @@ Once a day: every script the CKB explorer knows with a source repository (its re
 
 ## Fiber
 
-**Paused since 2026-11-18**: `/fiber` goes to the live page, `/api/fiber` answers 503, the menu does not list it and its collector does not start. The code is still here: `FIBER_PAUSED` in `public/menu.js` brings it back.
+**Paused since 2026-11-18**: `/fiber` goes to the live page and the menu does not list it. `/fiber?preview=1` still opens it, unindexed, and its collector and `/api/fiber` keep running for that. `FIBER_PAUSED` in `public/menu.js` brings it back.
 
 `/fiber` maps the Fiber payment network on mainnet and testnet. Nodes, public channels and their updates come from a Fiber node of your own that only listens (no channels, no funds, auto-accept off): set `FIBER_MAINNET_RPC` and `FIBER_TESTNET_RPC` to its RPC. Openings and closings come from the chain block by block, as cells under Fiber's FundingLock appear and are spent, so private channels count there too (`CKB_RPC`, `CKB_TESTNET_RPC`). Payments travel encrypted between nodes and are not visible.
 

@@ -73,7 +73,7 @@ const BUILD = buildId()
 // new copy of the folder has a new address
 const VENDOR = buildId(path.join(ROOT, 'vendor'))
 const INDEX = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace('__BUILD__', BUILD).replaceAll('__VENDOR__', VENDOR).replace('<!--migrate-->', MIGRATE_SCRIPT).replace('<!--look-->', LOOK_META).replace('<!--theme-->', THEME_SCRIPT)
-const FIBER = fs.readFileSync(path.join(ROOT, 'fiber.html'), 'utf8').replace('__BUILD__', BUILD).replaceAll('__VENDOR__', VENDOR)
+const FIBER = fs.readFileSync(path.join(ROOT, 'fiber.html'), 'utf8').replace('__BUILD__', BUILD).replaceAll('__VENDOR__', VENDOR).replace('<!--migrate-->', MIGRATE_SCRIPT).replace('<!--look-->', LOOK_META).replace('<!--theme-->', THEME_SCRIPT)
 
 // share cards: pictures drawn on demand, kept ten minutes per address
 const LANGS = ['en', 'pt', 'zh'], PERIODS = ['day', 'week', 'month']
@@ -270,14 +270,14 @@ function handle(req, res) {
     return sendText(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'public, max-age=300', vary: LANG_VARY }, landingPage({ lang, base: b, url: `${b}/`, stats: day.stats, dayBars: day.bars, week: { bars: hl.week.bars, kinds: hl.week.stats.kinds }, forum: forumTech(), lessons: publicLessonCount(), last: latestUpdates({ limit: 1 })[0] || null, img: `${b}${withStamp(`/og/highlights.png?p=day`, day)}&lang=${lang}` }))
   }
   if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/live') { hit('pulse', ipOf(req), req.headers['user-agent']); return sendText(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }, page(req, url)) }
-  // the Fiber map is paused: its address goes to the live page for now, its API and stream answer 503 (menu.js, FIBER_PAUSED)
-  if (FIBER_PAUSED && (url.pathname === '/fiber' || url.pathname === '/fiber.html')) {
+  // the Fiber map is paused: nothing links to it and its address goes to the live page (menu.js, FIBER_PAUSED). ?preview=1
+  // still opens it, unindexed, so its look can be seen before it comes back; the collector and the API keep running for that
+  if (FIBER_PAUSED && (url.pathname === '/fiber' || url.pathname === '/fiber.html') && url.searchParams.get('preview') !== '1') {
     const l = pick(url.searchParams.get('lang'))
     res.writeHead(302, { location: l ? `/live?lang=${l}` : '/live', 'cache-control': 'no-store' })
     return res.end()
   }
-  if (FIBER_PAUSED && url.pathname.startsWith('/api/fiber')) { res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end('{"status":"paused"}') }
-  if (url.pathname === '/fiber' || url.pathname === '/fiber.html') { hit('fiber', ipOf(req), req.headers['user-agent']); const net = url.searchParams.get('net') === 'testnet' ? 'testnet' : 'mainnet', d = fiberState(net), lang = langOf(url.searchParams), t = words(lang), base = baseOf(req); const tags = previewTags({ title: `${t('fb.title')} · ${t('fb.' + net)}`, desc: t('fb.tagline'), img: withStamp(`${base}/og/fiber.png?net=${net}&lang=${lang}`, d && [d.nodes.length, d.channels.length, d.chain, d.block]), url: `${base}/fiber?net=${net}` }); return sendText(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }, FIBER.replace('<!--og-->', tags)) }
+  if (url.pathname === '/fiber' || url.pathname === '/fiber.html') { hit('fiber', ipOf(req), req.headers['user-agent']); const net = url.searchParams.get('net') === 'testnet' ? 'testnet' : 'mainnet', d = fiberState(net), lang = langOf(url.searchParams), t = words(lang), base = baseOf(req); const tags = previewTags({ title: `${t('fb.title')} · ${t('fb.' + net)}`, desc: t('fb.tagline'), img: withStamp(`${base}/og/fiber.png?net=${net}&lang=${lang}`, d && [d.nodes.length, d.channels.length, d.chain, d.block]), url: `${base}/fiber?net=${net}` }); return sendText(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }, FIBER.replace('<!--og-->', tags).replace('<!--robots-->', FIBER_PAUSED ? '<meta name="robots" content="noindex">' : '')) }
   // the digest as a page and as a feed; badges for READMEs. GitHub's image proxy keeps a badge for its max-age
   // a kept week, at an address that never changes
   const dw = url.pathname.match(/^\/digest\/(\d{4}-(?:W\d{2}|\d{2}-\d{2}))$/)
@@ -590,4 +590,4 @@ const server = http.createServer((req, res) => {
 process.on('uncaughtException', (err) => console.warn('uncaught', err.stack || err.message))
 process.on('unhandledRejection', (err) => console.warn('unhandled', err?.stack || err))
 server.listen(PORT, () => console.log(`ckb-pulse on :${PORT}`))
-if (!OFFLINE) { start(); if (!FIBER_PAUSED) startFiber(DATA_DIR) }
+if (!OFFLINE) { start(); startFiber(DATA_DIR) }

@@ -28,9 +28,14 @@ function ago(x) {
   if (s < 86400) return t('ago.h', { n: Math.floor(s / 3600) })
   const d = Math.floor(s / 86400); return d === 1 ? t('ago.day') : t('ago.days', { n: d })
 }
-const css = getComputedStyle(document.documentElement)
-const C = Object.fromEntries(['bg', 'lime', 'pale', 'blue', 'pink', 'amber', 'off', 'mut', 'fg'].map((k) => [k, css.getPropertyValue('--' + k).trim()]))
-const FONT = { ui: css.getPropertyValue('--ui'), num: css.getPropertyValue('--num') }
+// the colours come from the Pulse look (theme.css, fiber.css), dark or light; they are read again when the look changes
+const C = {}
+const css = () => getComputedStyle(document.documentElement)
+const readLook = () => { const k = css(); for (const n of ['bg', 'mut', 'fg']) C[n] = k.getPropertyValue('--' + n).trim(); for (const n of ['lime', 'pale', 'blue', 'pink', 'amber', 'off']) C[n] = k.getPropertyValue('--fb-' + n).trim() }
+readLook()
+// a colour of the look with some transparency, for the canvas (#rgb or #rrggbb)
+const rgba = (hex, a) => { let h = String(hex).replace('#', ''); if (h.length === 3) h = [...h].map((x) => x + x).join(''); const v = parseInt(h, 16) || 0; return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})` }
+const FONT = { ui: css().getPropertyValue('--ui'), num: css().getPropertyValue('--num') }
 const shortId = (id) => String(id).replace(/^0x/, '').slice(0, 8)
 const EXPLORER = { mainnet: 'https://explorer.nervos.org/transaction/', testnet: 'https://testnet.explorer.nervos.org/transaction/' }
 const HUB = 8 // a node with this many neighbours is drawn as a hub, with a nucleus of squares
@@ -150,19 +155,21 @@ function membrane(x, y, R, seed, sec) {
   ctx.closePath()
 }
 // the glow behind a hub or a lit root's ends, drawn once
-const glow = (() => {
-  const g = document.createElement('canvas'); g.width = g.height = 128
-  const c = g.getContext('2d'), r = c.createRadialGradient(64, 64, 0, 64, 64, 64)
-  r.addColorStop(0, 'rgba(203,243,77,0.42)'); r.addColorStop(0.45, 'rgba(203,243,77,0.12)'); r.addColorStop(1, 'rgba(203,243,77,0)')
-  c.fillStyle = r; c.fillRect(0, 0, 128, 128); return g
-})()
+let glow = null
+function makeGlow() {
+  glow = document.createElement('canvas'); glow.width = glow.height = 128
+  const c = glow.getContext('2d'), r = c.createRadialGradient(64, 64, 0, 64, 64, 64)
+  r.addColorStop(0, rgba(C.lime, 0.42)); r.addColorStop(0.45, rgba(C.lime, 0.12)); r.addColorStop(1, rgba(C.lime, 0))
+  c.fillStyle = r; c.fillRect(0, 0, 128, 128)
+}
+makeGlow()
 // a few still specks of dust behind the network, so the dark has depth
 let dust = null
 function makeDust() {
   dust = document.createElement('canvas'); dust.width = Math.round(W * dpr); dust.height = Math.round(H * dpr)
   const c = dust.getContext('2d'); let s = 7
   const rnd = () => ((s = Math.imul(s, 48271) % 2147483647) & 0xffff) / 0xffff
-  for (let i = 0; i < Math.round((W * H) / 9000); i++) { c.fillStyle = `rgba(240,236,226,${0.05 + rnd() * 0.12})`; c.fillRect(rnd() * dust.width, rnd() * dust.height, dpr, dpr) }
+  for (let i = 0; i < Math.round((W * H) / 9000); i++) { c.fillStyle = rgba(C.fg, 0.05 + rnd() * 0.12); c.fillRect(rnd() * dust.width, rnd() * dust.height, dpr, dpr) }
 }
 function names(near) {
   // names: the busiest at rest, all of them closer in, the chosen node and its neighbours always; none covers another
@@ -234,7 +241,7 @@ function drawAlive(now) {
     const hub = n.deg >= HUB
     if ((hub || mark) && !dim) { const gs = R * 4.2; ctx.globalAlpha = hub ? 0.9 : 0.6; ctx.drawImage(glow, n.x - gs / 2, n.y - gs / 2, gs, gs); ctx.globalAlpha = 1 }
     membrane(n.x, n.y, R, n.seed, sec)
-    ctx.fillStyle = hub ? 'rgba(203,243,77,0.13)' : 'rgba(240,236,226,0.06)'; ctx.fill()
+    ctx.fillStyle = hub ? rgba(C.lime, 0.13) : rgba(C.fg, 0.06); ctx.fill()
     ctx.lineWidth = (hub ? 2.6 : mark ? 2.2 : 1.5) / T.k
     ctx.strokeStyle = hub ? C.lime : mark ? C.fg : n.name ? C.pale : C.mut; ctx.stroke()
     if (hub) {
@@ -416,7 +423,7 @@ $('more').addEventListener('click', () => { feedAll = true; feed() })
 const dot = (n) => `<i style="background:${n.announced ? (n.deg >= HUB || n.name ? C.lime : C.pale) : 'transparent'};${n.announced ? '' : `box-shadow:inset 0 0 0 1.5px ${C.mut}`}"></i>`
 const rows = (list) => `<ol class="rows">${list.map(([n, v]) => `<li><button type="button" data-id="${esc(n.id)}">${dot(n)}<span>${esc(label(n))}</span><b>${v}</b></button></li>`).join('')}</ol>`
 const lineIcon = (color, dash) => `<svg viewBox="0 0 30 18" aria-hidden="true"><path d="M2 13Q15 3 28 9" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round"${dash ? ' stroke-dasharray="4 4"' : ''}/></svg>`
-const cellIcon = (ring, core, hub) => `<svg viewBox="0 0 30 18" aria-hidden="true"><circle cx="15" cy="9" r="7.5" fill="rgba(240,236,226,0.06)" stroke="${ring}" stroke-width="1.5"${core ? '' : ' stroke-dasharray="2 2.5"'}/>${hub ? [0, 1, 2, 3].map((i) => `<rect x="${11.6 + (i % 2) * 3.6}" y="${5.6 + Math.floor(i / 2) * 3.6}" width="2.8" height="2.8" fill="${C.lime}"/>`).join('') : core ? `<rect x="12.6" y="6.6" width="4.8" height="4.8" fill="${core}"/>` : ''}</svg>`
+const cellIcon = (ring, core, hub) => `<svg viewBox="0 0 30 18" aria-hidden="true"><circle cx="15" cy="9" r="7.5" fill="${rgba(C.fg, 0.06)}" stroke="${ring}" stroke-width="1.5"${core ? '' : ' stroke-dasharray="2 2.5"'}/>${hub ? [0, 1, 2, 3].map((i) => `<rect x="${11.6 + (i % 2) * 3.6}" y="${5.6 + Math.floor(i / 2) * 3.6}" width="2.8" height="2.8" fill="${C.lime}"/>`).join('') : core ? `<rect x="12.6" y="6.6" width="4.8" height="4.8" fill="${core}"/>` : ''}</svg>`
 function overview() {
   const busiest = M.nodes.filter((n) => n.deg).sort((a, b) => b.deg - a.deg || b.chans - a.chans).slice(0, 10)
   const alive = MODE === 'alive'
@@ -558,3 +565,13 @@ setInterval(() => load(true).catch(() => {}), 5 * 60e3)
 setInterval(checkVersion, 90e3)
 // a page put away while it measures its pace would read the pause as slowness: it measures again on return
 document.addEventListener('visibilitychange', () => { checkVersion(); if (document.visibilityState === 'visible') kick(); else if (paces.length < 30) paces = [] })
+
+// the look follows the device, or the choice made in the menu, live: read the colours again and draw with them
+function relook() {
+  readLook(); makeGlow()
+  if (dust) makeDust()
+  if (D && M) { detail(); feed(); overview() }
+  kick()
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', relook)
+new MutationObserver(relook).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })

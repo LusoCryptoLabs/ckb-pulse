@@ -1,5 +1,5 @@
-// The Fiber map is paused (FIBER_PAUSED in public/menu.js): nothing links to it, its address goes to the live page, its
-// API answers 503, and the code is all still there to bring it back.
+// The Fiber map is paused (FIBER_PAUSED in public/menu.js): nothing links to it and its address goes to the live page,
+// except /fiber?preview=1, which opens it unindexed so its look can be seen before it comes back.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -63,11 +63,15 @@ test('on a running server: the address goes to the live page, the API says pause
       assert.equal(r.headers.location, to, p)
       assert.equal(r.headers['cache-control'], 'no-store', 'a temporary move: it must not stick in a cache')
     }
-    for (const p of ['/api/fiber?net=mainnet', '/api/fiber?net=testnet', '/api/fiber/stream']) {
+    // ?preview=1 opens the map, unindexed and in the Pulse look, and its API answers for it
+    for (const p of ['/fiber?preview=1', '/fiber?preview=1&net=testnet&lang=pt']) {
       const r = await get(port, p)
-      assert.equal(r.status, 503, p)
-      assert.deepEqual(JSON.parse(r.body), { status: 'paused' }, p)
+      assert.equal(r.status, 200, p)
+      assert.ok(r.body.includes('<meta name="robots" content="noindex">'), `${p} is not indexed`)
+      assert.ok(r.body.includes('Archivo-latin-wght.woff2') && !r.body.includes('SpaceGrotesk') && !r.body.includes('<!--theme-->'), `${p} has the shared head`)
     }
+    assert.equal((await get(port, '/fiber?preview=0')).status, 302)
+    for (const p of ['/api/fiber?net=mainnet', '/api/fiber?net=testnet']) assert.equal((await get(port, p)).status, 200, p)
     assert.equal((await get(port, '/og/fiber.png')).status, 404)
     assert.equal((await get(port, '/')).status, 200)
     assert.equal((await get(port, '/health')).status, 200)
