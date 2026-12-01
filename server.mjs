@@ -147,7 +147,7 @@ async function shareCard(req, res, url) {
       if (x) png = await card(`wr|${x.login}|${year}|${x.commits}|${x.weeks}|${lang}|${host}`, () => pageCard({ eyebrow: `${w('nav').toUpperCase()} · ${year}`, title: `@${x.login} · *${year}*`, numbers: [[x.commits, w('ecoCommits')], [x.weeks, w('wk')], [x.repos.length, t0(lang)('k.projects')]], line: x.repos.slice(0, 3).map((r) => r.name.split('/').pop()).join(' · '), lang, host }))
     } else {
       const e = ecosystemYear(year)
-      png = await card(`wre|${year}|${e.people}|${e.commits}|${lang}|${host}`, () => pageCard({ eyebrow: `${w('nav').toUpperCase()} · ${year}`, title: w('eco', { year: `*${year}*` }), numbers: [[e.people, w('ecoPeople')], [e.fresh, w('ecoFresh')], [e.repos, w('ecoRepos')]], line: w('lead'), lang, host }))
+      png = await card(`wre2|${year}|${e.people}|${e.commits}|${lang}|${host}`, () => pageCard({ eyebrow: `${w('nav').toUpperCase()} · ${year}`, title: w('eco', { year: `*${year}*` }), numbers: [[e.people, w('ecoPeople')], [e.fresh, w('ecoFresh')], [e.repos, w('ecoRepos')]], line: w('card'), lang, host }))
     }
   }
   if (url.pathname === '/og/use.png') png = await card(`u|${lang}|${host}|${q.get('v') || ''}`, () => useCard({ ...useFacts(), lang, host }))
