@@ -926,7 +926,18 @@ export function start() {
 // ---------- what the page needs ----------
 // public repositories of the followed owners and the current builders, and only while their owner has people at work:
 // an organisation or a builder with no human event in 30 days leaves the page and comes back with the next one
+// It reads every stored event, and a page such as the sitemap asks it once per project (400 times, 10 s on the lab on
+// 2026-12-01, with the server blocked), so the answer is kept for a minute while the events and the lists stay the same.
+let followedMemo = { key: '', fn: null }
 function followedNow(now) {
+  const last = state.events[state.events.length - 1]
+  const key = `${Math.floor(now / 60e3)}|${state.events.length}|${last?.id || ''}|${state.builders.length}|${Object.keys(state.repos).length}`
+  if (followedMemo.key === key) return followedMemo.fn
+  const fn = followedFresh(now)
+  followedMemo = { key, fn }
+  return fn
+}
+function followedFresh(now) {
   const builders = new Set(pollSet())
   const from = new Date(now - MONTH).toISOString()
   const active = new Set()
