@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { encodeYear, decodeYear, isOf, yearCard } from '../year-badge.mjs'
-import { openYear, claimStore, round, collectionName } from '../badges.mjs'
+import { openYear, claimStore, round, startBadges, collectionName } from '../badges.mjs'
 import { yearBadgePage } from '../year-badge-page.mjs'
 import { Awards } from '../sorus-awards.mjs'
 
@@ -54,7 +54,7 @@ const setup = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'badges-')), sorus = chain(), signer = { getRecommendedAddressObj: async () => ({ script: { hash: () => ME } }) }
   const awards = new Awards({ sorus, signer, describe: (_, y) => ({ name: collectionName(y), max: 9 }) }), logs = []
   const claim = (uid, login, w = uid) => ({ year: 2026, uid, login, owner: W(w), address: 'ckt1', content: encodeYear({ ...X, login }), at: 0, number: null })
-  return { dir, sorus, logs, claim, run: (store, send = true) => round({ store, sorus, signer, awards, send, log: (o, m) => logs.push(m) }) }
+  return { dir, sorus, logs, claim, run: (store, send = true) => round({ store, sorus, organizer: ME, awards, send, log: (o, m) => logs.push(m) }) }
 }
 test('a rehearsal sends nothing; a round gives each wallet the numbers of its own year, bound', async () => {
   const s = setup(), store = claimStore(s.dir); store.add(s.claim(1, 'ana')); store.add(s.claim(2, 'rui'))
@@ -70,6 +70,12 @@ test('with the file lost, a login gets no second badge and a wallet does not tak
   assert.equal(s.sorus.cols[0].badges.length, 1)
   assert.deepEqual(store.all().map((c) => [c.login, c.number, c.tx]), [['ana', 1, '0xold']])
 })
+test('a key that may only issue makes no collection, and issues in the one that is there', async () => {
+  const s = setup(), store = claimStore(s.dir), ISSUER = { getRecommendedAddressObj: async () => ({ script: { hash: () => W(99) } }) }
+  const awards = new Awards({ sorus: s.sorus, signer: ISSUER, organizer: ME, describe: (_, y) => ({ name: collectionName(y), max: 9 }) }), go = () => round({ store, sorus: s.sorus, organizer: ME, awards, send: true, log: (o, m) => s.logs.push(m) })
+  store.add(s.claim(1, 'ana')); await go(); assert.equal(s.sorus.cols.length, 0); assert.equal(store.waiting().length, 1); assert.match(s.logs.at(-1), /not given/)
+  s.sorus.cols.push({ id: 'id', name: collectionName(2026), organizer: ME, bound: true, badges: [] }); await go(); assert.deepEqual(s.sorus.cols[0].badges.map((b) => b.owner), [W(1)])
+})
 test('a file that cannot be read is not written over', () => {
   const s = setup(); fs.writeFileSync(path.join(s.dir, 'badges.json'), '{"claims":['); assert.throws(() => claimStore(s.dir))
   assert.equal(fs.readFileSync(path.join(s.dir, 'badges.json'), 'utf8'), '{"claims":[')
@@ -81,6 +87,8 @@ const free = () => new Promise((r) => { const s = net.createServer().listen(0, (
 const USERS = { ana: { login: 'Alice', id: 1, created_at: '2015-01-01T00:00:00Z' }, taken: { login: 'bob', id: 2, created_at: `${YEAR}-06-01T00:00:00Z` }, none: { login: 'nobody', id: 3, created_at: '2015-01-01T00:00:00Z' }, carol: { login: 'carol', id: 4, created_at: '2015-01-01T00:00:00Z' } }
 const ADDR = 'ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqgez3evatadtjwvdwvxc7y90rmlef0yzwgl6m55t'
 let hub, hubPort, child, off, port, offPort, dir, dir2
+const OWNER = '0xa14e9db58a16b4c5a60b7741349b8f8998b2138f502ed5bd48b1867259e47afc'
+const link = (uid, login, owner = OWNER) => ({ uid, login, made: '2015-01-01T00:00:00Z', owner, address: ADDR, at: 0 })
 const seen = { challenge: '', deleted: 0, scope: null }
 before(async () => {
   hub = http.createServer(async (q, r) => {
@@ -94,9 +102,10 @@ before(async () => {
   await new Promise((r) => hub.listen(0, '127.0.0.1', r)); hubPort = hub.address().port
   const history = JSON.stringify({ repos: { 'a/one': { at: Date.now(), rows: [[week(`${YEAR}-01-07T00:00:00Z`), 'Alice', 5], [week(`${YEAR}-01-07T00:00:00Z`), 'bob', 9], [week(`${YEAR}-03-04T00:00:00Z`), 'carol', 1]] } } })
   ;[dir, dir2] = [1, 2].map(() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'badges-')); fs.writeFileSync(path.join(d, 'history.json'), history); return d })
+  fs.writeFileSync(path.join(dir, 'badges.json'), JSON.stringify({ claims: [], links: [link(1, 'Alice')] }))
   port = await free(); offPort = await free()
   const run = (p, d, env) => spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: String(p), DATA_DIR: d, PULSE_OFFLINE: '1', GITHUB_TOKEN: 'offline', PUBLIC_URL: '', ...env }, stdio: 'ignore' })
-  const set = { PULSE_GITHUB_ID: 'cid', PULSE_GITHUB_SECRET: 's3cret', PULSE_BADGES_KEY: '0x' + '22'.repeat(32), PULSE_BADGES_YEAR: String(YEAR), PULSE_GITHUB_WEB: `http://127.0.0.1:${hubPort}`, PULSE_GITHUB_API: `http://127.0.0.1:${hubPort}` }
+  const set = { PULSE_GITHUB_ID: 'cid', PULSE_GITHUB_SECRET: 's3cret', PULSE_BADGES_KEY: '0x' + '22'.repeat(32), PULSE_BADGES_ORGANIZER: ME, PULSE_BADGES_YEAR: String(YEAR), PULSE_GITHUB_WEB: `http://127.0.0.1:${hubPort}`, PULSE_GITHUB_API: `http://127.0.0.1:${hubPort}` }
   child = run(port, dir, { ...set, PULSE_BADGES: 'rehearse' })
   off = run(offPort, dir2, { ...set, PULSE_BADGES: '' })
   for (const p of [port, offPort]) { let ok = false; for (let i = 0; i < 150 && !ok; i++) { try { ok = (await fetch(`http://127.0.0.1:${p}/health`)).ok } catch {} if (!ok) await new Promise((r) => setTimeout(r, 100)) } assert.ok(ok, 'server did not start') }
@@ -111,7 +120,8 @@ async function login(code) {
 }
 const enter = async (code) => { const r = await (await login(code)).back(); assert.match(r.headers.get('location'), /\/badges\/year\?lang=en$/); return jar(r) }
 const show = async (c) => (await at('/badges/year?lang=en', { headers: { cookie: c } })).text()
-const ask = (c, address, h = {}) => at('/badges/year?lang=en', { method: 'POST', headers: { cookie: c, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/x-www-form-urlencoded', ...h }, body: new URLSearchParams({ address }) })
+const file = () => JSON.parse(fs.readFileSync(path.join(dir, 'badges.json'), 'utf8'))
+const get = (c, h = {}) => at('/badges/year?lang=en', { method: 'POST', headers: { cookie: c, origin: `http://127.0.0.1:${port}`, 'content-type': 'application/x-www-form-urlencoded', ...h } })
 
 test('off, nothing of it is there', async () => {
   for (const p of ['/badges/year', '/badges/start', '/badges/github']) assert.equal((await fetch(`http://127.0.0.1:${offPort}${p}`, { redirect: 'manual' })).status, 404)
@@ -129,22 +139,74 @@ test('a changed cookie is nobody', async () => {
 })
 test('no commits, and an account younger than its commits, get no form', async () => {
   assert.match(await show(await enter('none')), /No commits by @nobody/)
-  const c = await enter('taken'), h = await show(c); assert.match(h, /younger than the first commit/); assert.ok(!h.includes('<form method="post"'))
-  await ask(c, ADDR); assert.ok(!fs.existsSync(path.join(dir, 'badges.json')))
+  const c = await enter('taken'), h = await show(c); assert.match(h, /younger than the first commit/); assert.ok(!h.includes('<form'))
+  await get(c); assert.deepEqual(file().claims, [])
 })
-test('an address of the testnet and nothing else, from this page and nowhere else', async () => {
-  const c = await enter('ana')
-  assert.equal((await ask(c, ADDR, { origin: 'https://evil.example' })).status, 403)
-  for (const [a, why] of [['hello', /not an address of the CKB testnet/], [ADDR.slice(0, -1) + 'x', /not an address of the CKB testnet/], ['ckb1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq', /mainnet address/], ['"><script>', /value="&quot;&gt;&lt;script&gt;"/]]) { const r = await ask(c, a); assert.equal(r.status, 400); assert.match(await r.text(), why) }
-  assert.ok(!fs.existsSync(path.join(dir, 'badges.json')))
-  assert.equal((await at('/badges/year', { method: 'POST', headers: { origin: `http://127.0.0.1:${port}` }, body: 'address=' + ADDR })).status, 303)
-  assert.ok(!fs.existsSync(path.join(dir, 'badges.json')), 'without a login nothing is kept')
-})
-test('one for an account and one for a wallet', async () => {
-  const c = await enter('ana')
-  await Promise.all([ask(c, ADDR), ask(c, ADDR)]); await ask(c, ADDR)
-  const kept = JSON.parse(fs.readFileSync(path.join(dir, 'badges.json'), 'utf8')).claims
-  assert.equal(kept.length, 1); assert.equal(kept[0].owner, '0xa14e9db58a16b4c5a60b7741349b8f8998b2138f502ed5bd48b1867259e47afc'); assert.ok(isOf(kept[0].content, 'alice'))
+test('only a linked wallet gets it, asked for on this page and nowhere else, once', async () => {
+  const c = await enter('ana'), other = await enter('carol')
+  assert.match(await show(c), /anyone can find out that this wallet is yours/); assert.match(await show(c), /Get my badge/)
+  assert.match(await show(other), /Connect my wallet/); assert.ok(!(await show(other)).includes('Get my badge'))
+  assert.match(await (await at('/badges/year?lang=en')).text(), /<div id="again" hidden><button[^>]*data-link="0"/, 'GitHub first')
+  await get(other); assert.equal((await get(c, { origin: 'https://evil.example' })).status, 403); await get(''); assert.deepEqual(file().claims, [])
+  await Promise.all([get(c), get(c)]); await get(c)
+  const [x, ...more] = file().claims; assert.equal(more.length, 0); assert.equal(x.owner, OWNER); assert.ok(isOf(x.content, 'alice'))
   assert.match(await show(c), /Trial: nothing is sent/)
-  assert.match(await (await ask(await enter('carol'), ADDR)).text(), /already has a badge/)
+})
+
+// the wallet steps, with the judge played here: it takes a proof that carries the nonce asked for and the lock
+async function site({ links = [], now = Date.now(), prover } = {}) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'badges-')); fs.writeFileSync(path.join(d, 'badges.json'), JSON.stringify({ claims: [], links }))
+  const clock = { now }, judged = []
+  prover ??= { busy: () => false, verify: async (j) => { judged.push(j); return j.tx.nonce === j.expect.nonce && j.tx.args === j.lock.args ? { ok: true, reason: '' } : { ok: false, reason: 'signature' } } }
+  const b = await startBadges({ env: { PULSE_GITHUB_ID: 'cid', PULSE_GITHUB_SECRET: 's3cret', PULSE_BADGES_KEY: '0x' + '22'.repeat(32), PULSE_BADGES_ORGANIZER: ME, PULSE_BADGES: 'send', PULSE_GITHUB_WEB: `http://127.0.0.1:${hubPort}`, PULSE_GITHUB_API: `http://127.0.0.1:${hubPort}` }, dir: d, yearOf: (l) => ({ ...X, login: l }), wrappedYear: (t) => { const x = new Date(t); return x.getUTCMonth() === 0 ? x.getUTCFullYear() - 1 : x.getUTCFullYear() }, offline: true, log() {}, clock: () => clock.now, prover })
+  const s = http.createServer((q, r) => b.handle(q, r, new URL(q.url, base), { base, lang: 'en' }).then((x) => { if (x === false) { r.writeHead(404); r.end() } }))
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); s.unref(); const base = `http://127.0.0.1:${s.address().port}`
+  const call = (p, { cookie = '', body, origin = base } = {}) => fetch(base + p, { redirect: 'manual', method: body === undefined ? 'GET' : 'POST', headers: { cookie, ...(body === undefined ? {} : { origin, 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const post = async (p, body, cookie, origin) => { const r = await call(p, { body, cookie, origin }); return { status: r.status, cookie: jar(r), ...(await r.json()) } }
+  const enter = async (code) => { const r = await call('/badges/start'), to = new URL(r.headers.get('location')); seen.challenge = to.searchParams.get('code_challenge'); return jar(await call(`/badges/github?code=${code}&state=${to.searchParams.get('state')}`, { cookie: jar(r) })) }
+  return { clock, judged, call, post, enter, links: () => JSON.parse(fs.readFileSync(path.join(d, 'badges.json'), 'utf8')).links, end: () => { s.close(); s.closeAllConnections(); fs.rmSync(d, { recursive: true, force: true }) } }
+}
+const ADDR2 = 'ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqdav7nzzael0zrq8kqlajqkyv572mtul6q5xjwv8'
+const args = async (a) => { const { ccc } = await import('@ckb-ccc/core'); return (await ccc.Address.fromString(a, new ccc.ClientPublicTestnet({ url: 'http://127.0.0.1:1' }))).script.args }
+const good = (a, args) => ({ nonce: a.nonce, tx: { nonce: a.nonce, args } })
+
+test('a wallet is linked by its own signature, enters alone after that, and is unlinked all year', async () => {
+  const s = await site({ now: Date.UTC(2026, 5, 1) }), c = await s.enter('ana'), lock = await args(ADDR)
+  assert.equal((await s.post('/badges/ask', { address: ADDR })).error, 'unknown')
+  const a = await s.post('/badges/ask', { address: ADDR, link: true }, c); assert.equal(a.status, 200); assert.equal(a.ready, false)
+  assert.equal((await s.post('/badges/prove', good(a, lock), c)).status, 200)
+  assert.match(s.judged[0].expect.message, /github:Alice/); assert.equal(s.judged[0].lock.args, lock); assert.deepEqual(s.links().map((l) => [l.uid, l.owner]), [[1, OWNER]])
+  const e = await s.post('/badges/ask', { address: ADDR }), r = await s.post('/badges/prove', good(e, lock)); assert.equal(r.status, 200); assert.ok(r.cookie.startsWith('yb='))
+  const h = await (await s.call('/badges/year', { cookie: r.cookie })).text(); assert.match(h, /Unlink it/); assert.ok(!h.includes('Get my badge'), 'closed in June')
+  assert.equal((await s.post('/badges/ask', { address: ADDR, link: true }, r.cookie)).error, 'login', 'a wallet session changes no link')
+  assert.equal((await s.call('/badges/unlink', { cookie: r.cookie, body: {}, origin: 'https://evil.example' })).status, 403); assert.equal(s.links().length, 1)
+  await s.call('/badges/unlink', { cookie: r.cookie, body: {} }); assert.deepEqual(s.links(), [])
+  assert.equal((await s.post('/badges/ask', { address: ADDR })).error, 'unknown'); s.end()
+})
+test('a proof is good once, for ten minutes, for the one who asked and the wallet named', async () => {
+  const s = await site(), c = await s.enter('ana'), other = await s.enter('carol'), lock = await args(ADDR), want = () => s.post('/badges/ask', { address: ADDR, link: true }, c)
+  let a = await want(); assert.equal((await s.post('/badges/prove', good(a, await args(ADDR2)), c)).error, 'proof'); assert.equal((await s.post('/badges/prove', good(a, lock), c)).error, 'proof', 'spent by the failed try')
+  a = await want(); assert.equal((await s.post('/badges/prove', good(a, lock), other)).error, 'proof'); a = await want(); assert.equal((await s.post('/badges/prove', good(a, lock))).error, 'proof')
+  a = await want(); assert.equal((await s.post('/badges/prove', good(a, lock), c, 'https://evil.example')).status, 403)
+  assert.deepEqual(s.links(), [])
+  a = await want(); s.clock.now += 601e3; assert.equal((await s.post('/badges/prove', good(a, lock), c)).error, 'proof'); s.clock.now -= 601e3
+  a = await want(); assert.equal((await s.post('/badges/prove', good(a, lock), c)).status, 200); assert.equal((await s.post('/badges/prove', good(a, lock), c)).error, 'proof')
+  assert.equal(s.links().length, 1); s.end()
+})
+test('a wallet belongs to one account, also when two prove it at once', async () => {
+  const s = await site(), c = await s.enter('ana'), d = await s.enter('carol'), lock = await args(ADDR)
+  const [a, b] = [await s.post('/badges/ask', { address: ADDR, link: true }, c), await s.post('/badges/ask', { address: ADDR, link: true }, d)]
+  const r = await Promise.all([s.post('/badges/prove', good(a, lock), c), s.post('/badges/prove', good(b, lock), d)])
+  assert.deepEqual(r.map((x) => x.status).sort(), [200, 409]); assert.equal(s.links().length, 1)
+  assert.equal((await s.post('/badges/ask', { address: ADDR, link: true }, s.links()[0].uid === 1 ? d : c)).error, 'taken'); s.end()
+})
+test('what is not a testnet address, or too much, is refused; a full judge says so and keeps the nonce', async () => {
+  let full = true
+  const s = await site({ prover: { busy: () => full, verify: async () => ({ ok: true, reason: '' }) } }), c = await s.enter('ana')
+  for (const [address, why] of [['hello', 'address'], [ADDR.slice(0, -1) + 'x', 'address'], ['ckb1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq', 'mainnet'], [{ a: 1 }, 'address'], [undefined, 'address']]) assert.equal((await s.post('/badges/ask', { address, link: true }, c)).error, why)
+  assert.equal((await s.post('/badges/ask', { address: 'x'.repeat(200_001) }, c)).status, 413)
+  const a = await s.post('/badges/ask', { address: ADDR, link: true }, c); assert.equal((await s.post('/badges/prove', { nonce: a.nonce, tx: {} }, c)).status, 503); full = false
+  assert.equal((await s.post('/badges/prove', { nonce: a.nonce, tx: {} }, c)).status, 200)
+  for (let i = 0; i < 30; i++) await s.post('/badges/ask', { address: 'x' }, c)
+  assert.equal((await s.post('/badges/ask', { address: 'x' }, c)).status, 429); s.end()
 })

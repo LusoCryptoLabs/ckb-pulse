@@ -6,15 +6,16 @@
 const MOST = 32; // badges in one transaction
 
 export class Awards {
-  /** `sorus` and `signer` (the organizer) from ckb-sorus and CCC. `describe(kind, detail)` says what a badge is:
+  /** `sorus` and `signer` from ckb-sorus and CCC. The signer is the organizer; or it is the issuer that the lock hash
+   *  `organizer` named, and then it only issues in collections that are there. `describe(kind, detail)` says what a badge is:
    *  { name, max, about, picture }. An award with its own `content` (32 bytes) carries that instead of the picture. The name is written on the chain: another name is another collection. */
-  constructor({ sorus, signer, describe }) {
-    Object.assign(this, { sorus, signer, describe });
+  constructor({ sorus, signer, describe, organizer = null }) {
+    Object.assign(this, { sorus, signer, describe, organizer });
   }
 
   /** What of this list is on the chain already, and what is missing, by collection. */
   async #sort(awards) {
-    const me = (await this.signer.getRecommendedAddressObj()).script.hash();
+    const me = this.organizer ?? (await this.signer.getRecommendedAddressObj()).script.hash();
     const mine = await this.sorus.collections(me);
     const groups = new Map();
     for (const a of awards) {
@@ -41,6 +42,7 @@ export class Awards {
 
   /** The transaction that gives the next badges of one collection, not signed. */
   #draft({ what, collection, left }) {
+    if (!collection && this.organizer) throw Object.assign(new Error(`the organizer has not made the collection ${what.name}`), { code: "not-found" });
     const owners = [...new Set(left.map((a) => a.owner))].slice(0, MOST);
     const own = new Map([...left].reverse().map((a) => [a.owner, a.content]));
     const to = owners.map((owner) => (own.get(owner) ? { to: owner, content: own.get(owner) } : { to: owner, picture: what.picture }));
@@ -68,8 +70,8 @@ export class Awards {
   async give(awards) {
     const { done, missing } = await this.#sort(awards), failed = [];
     for (const m of missing) {
-      const { owners, draft } = this.#draft(m);
       try {
+        const { owners, draft } = this.#draft(m);
         const r = await draft.send();
         const numbers = new Map(r.issued ? r.issued.map((x) => [x.owner, x.number]) : owners.map((o, i) => [o, r.numbers[i]]));
         for (const a of m.left) if (numbers.has(a.owner)) done.push({ id: a.id, collection: r.collection, number: numbers.get(a.owner), hash: r.hash });

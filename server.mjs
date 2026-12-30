@@ -215,7 +215,7 @@ if (!OFFLINE) startDigest({ leaders: highlightsNow, news, groupOf, publicUrl: PU
 if (!OFFLINE) startImpact({ repos: () => snapshot().repos, dir: DATA_DIR })
 if (!OFFLINE) startForum({ dir: DATA_DIR, known: knownRepos })
 // the year badge (badges.mjs): null, and its addresses not there, unless it is set up
-const badges = await startBadges({ dir: DATA_DIR, yearOf: wrappedFor, wrappedYear, offline: OFFLINE }).catch((err) => { console.warn('badges off:', err.message); return null })
+const badges = await startBadges({ dir: DATA_DIR, yearOf: wrappedFor, wrappedYear, offline: OFFLINE, ipOf, build: BUILD }).catch((err) => { console.warn('badges off:', err.message); return null })
 if (OFFLINE) loadHistory(DATA_DIR) // the long history is read from disk only; start() loads it when polling
 // the app icon, drawn once: four cells, two lit
 const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#121212"/><rect x="1.5" y="1.5" width="6.2" height="6.2" fill="#F4F1EB"/><rect x="8.3" y="1.5" width="6.2" height="6.2" fill="#5a5a56"/><rect x="1.5" y="8.3" width="6.2" height="6.2" fill="#5a5a56"/><rect x="8.3" y="8.3" width="6.2" height="6.2" fill="#E10600"/></svg>'
