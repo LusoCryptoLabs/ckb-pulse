@@ -6,6 +6,7 @@ import { words } from './cards.mjs'
 import { CSS, maker, langLinks, pageBar, menuHead, menuScript, pageHead, countScript } from './digest.mjs'
 import { today } from './public/menu.js'
 import { MIGRATE_SCRIPT } from './migrate.mjs'
+import { ours } from './csp.mjs'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const cap = (s) => (s ? s.charAt(0).toLocaleUpperCase() + s.slice(1) : s)
@@ -28,7 +29,7 @@ export function lastLine(t, e, now = Date.now()) {
 
 // a browser that has seen the welcome card skips this page, with its language and the rest of its query; ?landing=1
 // keeps it here (the name in the bar of every page links to it)
-export const SKIP_SCRIPT = `<script>try{if(!/[?&]landing=/.test(location.search)&&localStorage.getItem('ckbpulse.seen'))location.replace('live'+location.search+location.hash)}catch(e){}</script>`
+export const SKIP_SCRIPT = ours(`<script>try{if(!/[?&]landing=/.test(location.search)&&localStorage.getItem('ckbpulse.seen'))location.replace('live'+location.search+location.hash)}catch(e){}</script>`)
 
 const PAGE_CSS = `.go{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 6px}.go a{display:inline-block;padding:13px 22px;border-radius:999px;background:var(--lime);color:var(--ink);font-weight:700;text-decoration:none;font-size:16px}.go a.alt{background:none;color:var(--fg);border:1px solid var(--mut)}
 p.plain{font-size:19px;color:var(--fg);max-width:60ch;margin:22px 0 0}
@@ -108,13 +109,13 @@ const windowHtml = (t, { base, lang, last, now, stats = null, dayBars = [] }) =>
     + `<p class="last" id="last"><i aria-hidden="true"></i><span>${esc(lastLine(t, last, now))}</span></p></div>`
   return `<figure class="win" id="win" data-live="${esc(live)}"><img class="shot on-dark" src="${esc(base)}/landing-dark.jpg" width="1280" height="720" alt="${esc(t('ld.shot'))}" fetchpriority="high"><img class="shot on-light" src="${esc(base)}/landing-light.jpg" width="1280" height="720" alt="" aria-hidden="true" fetchpriority="high"><a class="open" href="${esc(open)}" aria-label="${esc(t('ld.cta'))}"></a>${hud}</figure>`
 }
-export const WINDOW_SCRIPT = (base, lang) => `<script>(function(){var w=document.getElementById('win');if(!w)return
+export const WINDOW_SCRIPT = (base, lang) => ours(`<script>(function(){var w=document.getElementById('win');if(!w)return
 var ok=matchMedia('(min-width: 720px)').matches&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&!(navigator.connection&&navigator.connection.saveData)
 function go(){if(w.querySelector('iframe'))return;var f=document.createElement('iframe');f.src=w.dataset.live;f.title='';f.tabIndex=-1;f.setAttribute('aria-hidden','true');w.insertBefore(f,w.querySelector('a.open'))
 addEventListener('message',function(e){if(e.source===f.contentWindow&&e.data&&e.data.pulse==='ready')w.classList.add('live')})}
 function later(){var run=function(){if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){if(es[0].isIntersecting){io.disconnect();go()}});io.observe(w)}else go()};window.requestIdleCallback?requestIdleCallback(run,{timeout:1200}):setTimeout(run,1200)}
 if(ok){if(document.readyState==='complete')later();else addEventListener('load',later)}
-var l=document.querySelector('#last span');if(l){var poll=function(){fetch('${base}/api/last?lang=${lang}').then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.line)l.textContent=j.line}).catch(function(){})};poll();setInterval(poll,60000)}})()</script>`
+var l=document.querySelector('#last span');if(l){var poll=function(){fetch('${base}/api/last?lang=${lang}').then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.line)l.textContent=j.line}).catch(function(){})};poll();setInterval(poll,60000)}})()</script>`)
 
 export function landingPage({ lang, base, url, stats = null, img = '', last = null, now = Date.now(), dayBars = [], week = null, forum = null, lessons = 0 }) {
   const t = words(lang), title = 'CKB Pulse', desc = t('ld.lead')

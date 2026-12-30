@@ -30,8 +30,8 @@ if (!isMainThread && workerData?.proofs) {
 
 /** `verify({ lock, tx, expect })` answers { ok, reason }. `most` proofs at once, the rest are told to come back. */
 export function proofs({ rpc = RPC, limit = 45e3, idle = 60e3, most = 6 } = {}) {
-  let live = null, n = 0
-  const end = (w, err) => { if (live === w) live = null; clearTimeout(w.idle); for (const x of w.jobs.values()) { clearTimeout(x.t); x.no(err) } w.jobs.clear(); w.thread.terminate() }
+  let live = null, n = 0, now = 0
+  const end = (w, err) => { if (live === w) live = null; clearTimeout(w.idle); for (const x of w.jobs.values()) { clearTimeout(x.t); now--; x.no(err) } w.jobs.clear(); w.thread.terminate() }
   const open = () => {
     if (live) { clearTimeout(live.idle); return live }
     const w = live = { thread: new Worker(new URL(import.meta.url), { workerData: { proofs: true, rpc }, resourceLimits: { maxOldGenerationSizeMb: 128 } }), jobs: new Map() }
@@ -39,15 +39,18 @@ export function proofs({ rpc = RPC, limit = 45e3, idle = 60e3, most = 6 } = {}) 
     w.thread.on('error', (e) => end(w, e)); w.thread.on('exit', () => end(w, new Error('the proof thread closed')))
     w.thread.on('message', (m) => {
       const x = w.jobs.get(m.id); if (!x) return
-      clearTimeout(x.t); w.jobs.delete(m.id)
+      clearTimeout(x.t); w.jobs.delete(m.id); now--
       m.err === undefined ? x.ok({ ok: m.ok, reason: m.reason }) : x.no(new Error(m.err))
+      if (!w.jobs.size && live !== w) return end(w)
       if (!w.jobs.size) { w.idle = setTimeout(() => end(w), idle); w.idle.unref() }
     })
     return w
   }
+  // one that takes too long is given up alone: the others go on, and what comes next gets a new thread
+  const late = (w, id) => { const x = w.jobs.get(id); w.jobs.delete(id); now--; if (live === w) live = null; x.no(new Error('the proof took too long')); if (!w.jobs.size) end(w) }
   return {
-    busy: () => (live?.jobs.size ?? 0) >= most,
-    verify: (job) => new Promise((ok, no) => { const w = open(), id = ++n; w.jobs.set(id, { ok, no, t: setTimeout(() => end(w, new Error('the proof took too long')), limit) }); w.thread.postMessage({ id, ...job }) }),
+    busy: () => now >= most,
+    verify: (job) => new Promise((ok, no) => { const w = open(), id = ++n; now++; w.jobs.set(id, { ok, no, t: setTimeout(() => late(w, id), limit) }); w.thread.postMessage({ id, ...job }) }),
   }
 }
 

@@ -1,7 +1,7 @@
-// The year badge: a person proves a GitHub login, links the CKB wallet they prove is theirs, and may ask for the numbers
-// of their year as a badge of Sorus (https://github.com/LusoCryptoLabs/sorus), on the CKB testnet. It stays with that
-// wallet, which pays nothing and can burn it. A linked wallet also enters by itself, with no GitHub. The link is kept
-// here and shown to nobody; the badge is public, so asking for it is a step apart.
+// The account of a person, and the year badge. They prove a GitHub login, link the CKB wallet they prove is theirs, see
+// what it holds, and may ask for the numbers of their year as a badge of Sorus (https://github.com/LusoCryptoLabs/sorus),
+// on the CKB testnet. The badge stays with that wallet, which pays nothing and can burn it. A linked wallet also enters
+// by itself. The link is kept here and shown to nobody; the badge is public, so asking for it is a step apart.
 //
 // Off without all of these, and every address here answers 404:
 //   PULSE_GITHUB_ID, PULSE_GITHUB_SECRET   the app that proves the login; it asks GitHub for no permission
@@ -10,18 +10,25 @@
 //                                          of a year and names the issuer (scripts/badges-setup.mjs)
 //   PULSE_BADGES=rehearse | send           rehearse: the pages answer, a node runs the scripts and nothing is sent
 //
-// A wallet can be linked and unlinked all year. Links and claims are kept in DATA_DIR/badges.json. The GitHub token is
-// used once, to read who the person is, and given back to GitHub to cancel.
+// Links and claims are kept in DATA_DIR/badges.json, the sessions in DATA_DIR/sessions.json (sessions.mjs). A person is
+// their GitHub number, never the login, which can change hands. The GitHub token is used once, to read who the person is,
+// and given back to GitHub to cancel. No page seen by others, and no count of visits, knows who is in.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { encodeYear, isOf, yearCard } from './year-badge.mjs'
-import { yearBadgePage } from './year-badge-page.mjs'
+import { encodeYear, isOf } from './year-badge.mjs'
+import { accountPage } from './account-page.mjs'
+import { sessionStore, writeWhole, networkOf, limiter, LONGEST } from './sessions.mjs'
+import { balances } from './balance.mjs'
+import { policy } from './csp.mjs'
+import { weeksOf } from './wrapped.mjs'
 import { proofs, template, TESTNET, PROOF_AGE } from './wallet-proof.mjs'
 
 const OPENS = 8 // of January: GitHub's weekly counts are read again within seven days of the year's end
-const SESSION = 30 * 60e3
+const RECENT = 10 * 60e3 // linking a wallet and deleting the data ask for a GitHub login this recent
 const MAX = 10_000
+/** The collection of each year, by its id. Nothing is given in a year that is not here: the setup prints the id. */
+export const COLLECTIONS = { 2026: '0x41d27482eb2598b9e25769a51c8dc172812149c5ebf57d3789965a530c3eeec3' }
 export const collectionName = (year) => `CKB Pulse Year ${year}`
 export const describe = (_, year) => ({ name: collectionName(year), max: MAX, about: { kind: 'badge', url: 'https://pulse.lusocryptolabs.com/wrapped', content: 'ckb-pulse/year/1' } })
 /** The year whose badge can be asked for: the last one, from 8 January. Null at other times. */
@@ -31,15 +38,30 @@ export const opensOn = (year) => `${year + 1}-01-${String(OPENS).padStart(2, '0'
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
 const cookie = (req, name) => (String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`)) || [])[1] || ''
 
-/** The links and the claims, in one file written whole. A link: { uid, login, made, owner, address, at }. */
+/** The links and the claims, in one file written whole. A link: { uid, login, made, owner, address, at }. `gone` keeps, of
+ *  who deleted their data, a code made with a key kept here from the GitHub number and the year, and the badge number: it is
+ *  what stops a second badge. */
 export function claimStore(dir) {
-  const file = path.join(dir, 'badges.json')
-  let list = [], links = []
-  if (fs.existsSync(file)) ({ claims: list, links = [] } = JSON.parse(fs.readFileSync(file, 'utf8'))) // a file that cannot be read stops the start: it is never written over
-  const save = () => { fs.writeFileSync(file + '.tmp', JSON.stringify({ claims: list, links })); fs.renameSync(file + '.tmp', file) }
+  const file = path.join(dir, 'badges.json'), keyFile = path.join(dir, 'account.key')
+  let list = [], links = [], gone = []
+  if (fs.existsSync(file)) ({ claims: list, links = [], gone = [] } = JSON.parse(fs.readFileSync(file, 'utf8'))) // a file that cannot be read stops the start: it is never written over
+  if (!fs.existsSync(keyFile)) { if (gone.length) throw new Error('account.key is missing'); writeWhole(keyFile, crypto.randomBytes(32).toString('hex')) }
+  const key = fs.readFileSync(keyFile, 'utf8'), code = (uid, year) => crypto.createHmac('sha256', key).update(`${uid}:${year}`).digest('hex')
+  const save = () => writeWhole(file, JSON.stringify({ claims: list, links, gone }))
+  // what was asked for stays until the round that carries it is over, and is then left as the person wanted
+  const settle = (c) => {
+    if (c.after === 'erase') { list = list.filter((x) => x !== c); if (c.number != null) gone.push({ code: code(c.uid, c.year), year: c.year, number: c.number }) }
+    else if (c.number == null) list = list.filter((x) => x !== c)
+    else { c.owner = c.address = null; delete c.after }
+  }
+  const leave = (uid, after, held) => { for (const c of list.filter((x) => x.uid === uid)) { c.after = after; if (c.number != null || !held) settle(c) } }
   return {
     all: () => list,
-    of: (year, who) => list.find((c) => c.year === year && (c.uid === who.uid || c.login.toLowerCase() === who.login.toLowerCase())) || null,
+    of: (year, who) => list.find((c) => c.year === year && c.uid === who.uid && c.after !== 'erase') || null,
+    given: (uid) => list.filter((c) => c.uid === uid && c.number != null && c.after !== 'erase').sort((a, b) => b.year - a.year),
+    had: (year, uid) => gone.some((g) => g.year === year && g.code === code(uid, year)) || list.some((c) => c.year === year && c.uid === uid && c.after === 'erase'),
+    /** Whether this badge is known to be of somebody else. */
+    ofAnother: (year, number, uid) => list.some((c) => c.year === year && c.number === number && c.uid !== uid) || gone.some((g) => g.year === year && g.number === number && g.code !== code(uid, year)),
     wallet: (year, owner) => list.find((c) => c.year === year && c.owner === owner) || null,
     waiting: () => list.filter((c) => c.number == null),
     add(c) { list.push(c); save() },
@@ -47,24 +69,28 @@ export function claimStore(dir) {
     link: (uid) => links.find((l) => l.uid === uid) || null,
     linkOf: (owner) => links.find((l) => l.owner === owner) || null,
     join(l) { links = [...links.filter((x) => x.uid !== l.uid), l]; save() },
-    unlink(uid) { links = links.filter((x) => x.uid !== uid); save() },
+    /** `held`: a round is sending now. A badge asked for and not sent yet is not sent. */
+    unlink(uid, held = false) { links = links.filter((x) => x.uid !== uid); leave(uid, 'unlink', held); save() },
+    erase(uid, held = false) { links = links.filter((x) => x.uid !== uid); leave(uid, 'erase', held); save() },
+    settle() { const left = list.filter((c) => c.after); if (left.length) { left.forEach(settle); save() } },
     done(c, g) { Object.assign(c, { collection: g.collection, number: g.number, tx: g.hash }); save() },
   }
 }
 
 /** One round: what waits goes to the chain, or is only rehearsed. The chain is read first: a login that has the badge of
  *  its year there already gets no other, also with the file lost. */
-export async function round({ store, sorus, organizer, awards, send, log }) {
+export async function round({ store, sorus, organizer, awards, send, log, ids = null }) {
   const waiting = store.waiting()
   if (!waiting.length) return
   const mine = (await sorus.collections(organizer)).filter((c) => c.organizer === organizer)
   for (const year of new Set(waiting.map((c) => c.year))) {
-    const col = mine.find((c) => c.name === collectionName(year))
+    const col = mine.find((c) => (ids ? c.id === ids[year] : c.name === collectionName(year)))
     if (!col) continue
     const there = await sorus.badgesIn(col.id)
     for (const c of waiting.filter((x) => x.year === year)) {
       const his = there.find((b) => isOf(b.content, c.login))
-      if (his) store.done(c, { collection: col.id, number: his.number, hash: (await sorus.history(col.id, his.number))[0]?.hash ?? null })
+      if (his && store.ofAnother(year, his.number, c.uid)) { store.drop(c); log({ year }, 'badge claim dropped: that login was of another account') }
+      else if (his) store.done(c, { collection: col.id, number: his.number, hash: (await sorus.history(col.id, his.number))[0]?.hash ?? null })
       else if (there.some((b) => b.owner === c.owner)) { store.drop(c); log({ year }, 'badge claim dropped: that wallet has the badge of another login') }
     }
   }
@@ -87,25 +113,22 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
   const [{ ccc }, { Sorus }, { Awards }] = await Promise.all([import('@ckb-ccc/core'), import('ckb-sorus'), import('./sorus-awards.mjs')])
   const client = new ccc.ClientPublicTestnet({ url: 'https://testnet.ckb.dev/' })
   const store = claimStore(dir), sorus = Sorus.testnet(client), signer = new ccc.SignerCkbPrivateKey(client, key)
-  const awards = new Awards({ sorus, signer, describe, organizer })
-  const mac = (s) => crypto.createHmac('sha256', 'pulse-badges:' + secret).update(s).digest('base64url')
-  const session = (req) => {
-    const [body, sig] = cookie(req, 'yb').split('.')
-    if (!body || !sig || !same(sig, mac(body))) return null
-    try { const s = JSON.parse(Buffer.from(body, 'base64url')); return s.exp > clock() ? s : null } catch { return null }
-  }
+  const awards = new Awards({ sorus, signer, describe: (k, y) => ({ ...describe(k, y), id: COLLECTIONS[y] ?? 'none' }), organizer })
+  const sessions = sessionStore(dir, clock), money = balances({ client: new ccc.ClientPublicTestnet({ url: 'https://testnet.ckb.dev/', fallbacks: [] }), clock })
   /** The year that is open. PULSE_BADGES_YEAR opens one by hand, to try the pages; it never does with `send`. */
   const open = () => (!send && env.PULSE_BADGES_YEAR ? Number(env.PULSE_BADGES_YEAR) : openYear(wrappedYear(clock()), clock()))
   /** What can be said of a person who proved a login: their claim, the numbers of their year, or why there are none. */
   const stand = (who, year) => {
     const claim = store.of(year, who)
     if (claim) return { claim, content: claim.content }
+    if (store.had(year, who.uid)) return { why: 'had' }
     const x = yearOf(who.login, year)
     if (!x) return { why: 'none' }
     if (x.ai) return { why: 'ai' }
     // a login can be given up and taken by somebody else: the account must be as old as the first commit counted for it
     if (String(who.made).slice(0, 7) > x.since) return { why: 'younger' }
-    return { content: encodeYear(x) }
+    const now = clock()
+    return { content: now < Date.UTC(year + 1, 0, 1) ? encodeYear(x, { day: now, weeksOf: weeksOf(year, now) }) : encodeYear(x) }
   }
   /** The lock hash of a testnet address, or the reason it is not one. */
   const ownerOf = async (text) => {
@@ -115,66 +138,99 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
     try { const { script } = await ccc.Address.fromString(a, client); return { lock: script, owner: script.hash(), address: a } } catch { return { why: 'address' } }
   }
 
+  const starts = limiter({ each: 20, all: 600, clock }), backs = limiter({ each: 20, all: 600, clock }), acts = limiter({ each: 60, all: 1200, clock }), reads = limiter({ each: 40, all: 600, clock })
+  const from = (req) => networkOf(ipOf(req))
+  const recent = (s) => s?.via === 'github' && clock() - s.githubAt < RECENT
+  // where a login may lead back to, and nothing else
+  const BACK = { '': '', link: '#wallet-card', badge: '#badge', delete: '&open=delete#data' }
+
   async function answer(req, res, url, { base, lang }) {
-    const secure = base.startsWith('https:') ? '; Secure' : '', here = `${base}/badges/github`
+    const secure = base.startsWith('https:'), here = `${base}/badges/github`, account = `${base}/account?lang=${lang}`
+    // __Host-: only this host can have set it, over https and for every path
+    const IN = secure ? '__Host-pulse' : 'pulse', LOGIN = secure ? '__Host-pulse-login' : 'pulse-login'
+    const set = (name, value, age) => `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
     const go = (to, cookies = []) => { res.writeHead(303, { location: to, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...(cookies.length ? { 'set-cookie': cookies } : {}) }); res.end() }
-    const enter = (w) => { const body = Buffer.from(JSON.stringify({ ...w, exp: clock() + SESSION })).toString('base64url'); return `yb=${body}.${mac(body)}; Path=/badges; Max-Age=${SESSION / 1000}; HttpOnly; SameSite=Lax${secure}` }
-    const page = (status, o) => {
-      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'; form-action 'self'", 'referrer-policy': 'same-origin' })
-      res.end(yearBadgePage({ lang, base, send, build, year: open() ?? wrappedYear(clock()), open: open() !== null, ...o }))
+    const token = cookie(req, IN), s = sessions.get(token), out = set(IN, '', 0)
+    /** A new token at every login; the session this browser had ends. */
+    const enter = (who) => { if (s) sessions.end(s); return set(IN, sessions.open(who), LONGEST / 1000) }
+    const page = (status, o = {}) => {
+      const season = open(), year = season ?? wrappedYear(clock())
+      const html = accountPage({ lang, base, send, build, year, open: season !== null, s, recent: recent(s), until: s ? sessions.ends(s) : 0, linked: s && store.link(s.uid), given: s ? store.given(s.uid) : [], ...(s ? stand(s, year) : {}), ...o })
+      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'content-security-policy': policy(html, { wallets: true }), 'referrer-policy': 'same-origin', ...(token && !s ? { 'set-cookie': out } : {}) })
+      res.end(html)
     }
-    const year = open(), at = `${base}/badges/year?lang=${lang}`
+
+    if (req.method === 'GET' && url.pathname === '/badges/year') return go(account, [`yb=; Path=/badges; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`]) // its address until 2026-12-30, and its cookie
+    if (req.method === 'GET' && url.pathname === '/account') {
+      const e = url.searchParams.get('e')
+      return page(200, { e: ['login', 'busy', 'deleted'].includes(e) ? e : token && !s ? 'ended' : '', opened: url.searchParams.get('open') === 'delete' })
+    }
+    if (req.method === 'GET' && url.pathname === '/account/balance') {
+      const say = (status, o) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' }); res.end(JSON.stringify(o)) }
+      const l = s && store.link(s.uid)
+      if (!l) return say(401, { error: 'login' })
+      if (reads(String(s.uid))) return say(429, { error: 'busy' })
+      try { const { free, at } = await money.of((await ccc.Address.fromString(l.address, client)).script); return say(200, { free, at }) } catch { log({}, 'a balance could not be read'); return say(503, { error: 'down' }) }
+    }
     if (req.method === 'GET' && url.pathname === '/badges/start') {
-      const state = crypto.randomBytes(18).toString('base64url'), check = crypto.randomBytes(32).toString('base64url')
+      if (starts(from(req))) return go(`${account}&e=busy`)
+      const state = crypto.randomBytes(18).toString('base64url'), check = crypto.randomBytes(32).toString('base64url'), to = Object.hasOwn(BACK, url.searchParams.get('to') || '') ? url.searchParams.get('to') || '' : ''
       const q = new URLSearchParams({ client_id: id, redirect_uri: here, state, allow_signup: 'false', prompt: 'select_account', code_challenge: crypto.createHash('sha256').update(check).digest('base64url'), code_challenge_method: 'S256' })
-      return go(`${web}/login/oauth/authorize?${q}`, [`ybs=${state}.${check}.${lang}; Path=/badges; Max-Age=600; HttpOnly; SameSite=Lax${secure}`])
+      return go(`${web}/login/oauth/authorize?${q}`, [set(LOGIN, `${state}.${check}.${lang}.${to}`, 600)])
     }
     if (req.method === 'GET' && url.pathname === '/badges/github') {
-      const [state, check, l] = cookie(req, 'ybs').split('.'), back = `${base}/badges/year?lang=${['en', 'pt', 'zh'].includes(l) ? l : lang}`
-      const clear = `ybs=; Path=/badges; Max-Age=0; HttpOnly; SameSite=Lax${secure}`, code = url.searchParams.get('code') || ''
+      const [state, check, l, to] = cookie(req, LOGIN).split('.'), back = `${base}/account?lang=${['en', 'pt', 'zh'].includes(l) ? l : lang}`
+      const clear = set(LOGIN, '', 0), code = url.searchParams.get('code') || ''
       if (!state || !check || !code || code.length > 200 || !same(state, url.searchParams.get('state') || '')) return go(`${back}&e=login`, [clear])
+      if (backs(from(req))) return go(`${back}&e=busy`, [clear])
       try {
         const post = (u, method, body, headers) => fetcher(u, { method, headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'ckb-pulse', ...headers }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15e3) })
-        const token = (await (await post(`${web}/login/oauth/access_token`, 'POST', { client_id: id, client_secret: secret, code, redirect_uri: here, code_verifier: check })).json()).access_token
-        if (!token) throw new Error('no token')
-        const r = await post(`${api}/user`, 'GET', undefined, { authorization: `Bearer ${token}` }), u = await r.json()
+        const pass = (await (await post(`${web}/login/oauth/access_token`, 'POST', { client_id: id, client_secret: secret, code, redirect_uri: here, code_verifier: check })).json()).access_token
+        if (!pass) throw new Error('no token')
+        const r = await post(`${api}/user`, 'GET', undefined, { authorization: `Bearer ${pass}` }), u = await r.json()
         // the token has done its work
-        post(`${api}/applications/${id}/token`, 'DELETE', { access_token: token }, { authorization: 'Basic ' + Buffer.from(`${id}:${secret}`).toString('base64') }).catch(() => {})
-        if (!r.ok || !u.login || !u.id || !u.created_at) throw new Error('no user')
-        const who = { login: u.login, uid: u.id, made: u.created_at, git: true }
+        post(`${api}/applications/${id}/token`, 'DELETE', { access_token: pass }, { authorization: 'Basic ' + Buffer.from(`${id}:${secret}`).toString('base64') }).catch(() => {})
+        if (!r.ok || !u.login || !Number.isSafeInteger(u.id) || !u.created_at) throw new Error('no user')
         const l = store.link(u.id)
         if (l && l.login !== u.login) store.join({ ...l, login: u.login }) // a login can change; the number does not
-        return go(back, [clear, enter(who)])
+        return go(back + (BACK[to] ?? ''), [clear, enter({ uid: u.id, login: u.login, made: u.created_at, via: 'github' })])
       } catch (e) { log({ err: e.message }, 'login failed'); return go(`${back}&e=login`, [clear]) }
     }
-    const who = session(req)
-    if (req.method === 'POST' && ['/badges/ask', '/badges/prove'].includes(url.pathname)) return walletStep(req, res, url, { base, lang, who, enter })
-    if (!['/badges/year', '/badges/unlink'].includes(url.pathname)) return false
-    const linked = who && store.link(who.uid)
-    if (req.method === 'GET' && url.pathname === '/badges/year') {
-      const e = url.searchParams.get('e') === 'login' ? 'login' : ''
-      return page(200, who ? { who, linked, ...(year === null ? {} : stand(who, year)), e } : { e })
-    }
     if (req.method !== 'POST') return false
-    // the form of this page only: another site cannot send it, whatever the browser does with the cookie
-    if (!same(req.headers.origin || '', new URL(base).origin)) return page(403, { e: 'login' })
-    if (who && url.pathname === '/badges/unlink') { store.unlink(who.uid); return go(at) }
-    if (year === null || !who) return go(at)
-    const s = stand(who, year)
-    if (s.claim || !s.content || !linked) return go(at)
-    if (store.wallet(year, linked.owner)) return page(400, { who, linked, ...s, e: 'taken' })
-    store.add({ year, login: who.login, uid: who.uid, address: linked.address, owner: linked.owner, content: s.content, at: clock(), number: null })
-    return go(at)
+    if (url.pathname === '/badges/ask' || url.pathname === '/badges/prove') return walletStep(req, res, url, { base, lang, s, enter })
+    const act = url.pathname.match(/^\/account\/(out|out-all|unlink|delete|badge)$/)?.[1]
+    if (!act) return false
+    // the forms of this page only: another site cannot send them, whatever the browser does with the cookie
+    if (!same(req.headers.origin || '', new URL(base).origin)) return page(403)
+    if (acts(from(req))) return go(`${account}&e=busy`)
+    if (act === 'out') { if (s) sessions.end(s); return go(account, [out]) }
+    if (!s) return go(account)
+    const linked = store.link(s.uid)
+    if (act === 'out-all') { sessions.endAll(s.uid); return go(account, [out]) }
+    if (act === 'unlink') { store.unlink(s.uid, sending); if (linked) money.forget(linked.owner); sessions.endAll(s.uid, s); return go(account) }
+    if (act === 'delete') {
+      if (!recent(s)) return go(`${base}/badges/start?lang=${lang}&to=delete`)
+      store.erase(s.uid, sending); if (linked) money.forget(linked.owner); sessions.endAll(s.uid)
+      return go(`${account}&e=deleted`, [out])
+    }
+    const year = open()
+    if (year === null) return go(account)
+    if (s.via !== 'github') return go(`${base}/badges/start?lang=${lang}&to=badge`)
+    const x = stand(s, year)
+    if (x.claim || !x.content || !linked) return go(account)
+    if (store.wallet(year, linked.owner)) return page(400, { e: 'taken' })
+    store.add({ year, login: s.login, uid: s.uid, address: linked.address, owner: linked.owner, content: x.content, at: clock(), number: null })
+    return go(`${account}#badge`)
   }
 
   // the two steps of a wallet: /badges/ask gives what to sign, /badges/prove judges it. With `link` the wallet is joined
-  // to the GitHub account of this session; without it, it enters as the account it was joined to
-  const asked = new Map(), calls = new Map()
-  const often = (ip) => { const now = clock(), c = calls.get(ip); if (calls.size > 5000) calls.clear(); if (!c || now - c.t > 60e3) { calls.set(ip, { t: now, n: 1 }); return false } return ++c.n > 30 }
-  async function walletStep(req, res, url, { base, lang, who, enter }) {
+  // to the GitHub account of this session; without it, it enters as the account it was joined to. Whether a wallet is
+  // linked is said only to who proved it is theirs
+  const asked = new Map(), often = limiter({ each: 30, all: 600, clock })
+  async function walletStep(req, res, url, { base, lang, s, enter }) {
     const out = (status, o, h = {}) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...h }); res.end(JSON.stringify(o)) }
     if (!same(req.headers.origin || '', new URL(base).origin)) return out(403, { error: 'origin' })
-    if (often(ipOf(req))) return out(429, { error: 'busy' }, { 'retry-after': '60' })
+    if (often(from(req)) || (s && often(`uid:${s.uid}`))) return out(429, { error: 'busy' }, { 'retry-after': '60' })
     let text = ''
     for await (const c of req) { text += c; if (text.length > 200_000) return out(413, { error: 'proof' }) }
     let j = null
@@ -184,45 +240,46 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
     if (url.pathname === '/badges/ask') {
       const w = await ownerOf(j.address), link = j.link === true
       if (w.why) return out(400, { error: w.why })
-      if (link && !who?.git) return out(401, { error: 'login' })
-      const has = store.linkOf(w.owner)
-      if (link && has && has.uid !== who.uid) return out(409, { error: 'taken' })
-      if (!link && !has) return out(404, { error: 'unknown' })
+      if (link && !recent(s)) return out(401, { error: 'again' })
       const { message } = await import('ckb-ward/wallet')
-      const nonce = crypto.randomBytes(16).toString('hex'), account = link ? `github:${who.login}` : w.address
+      const nonce = crypto.randomBytes(16).toString('hex'), account = link ? `github:${s.login}` : w.address
       const words = message({ domain, account, lock: w.lock, chain: TESTNET, issuedAt: new Date(clock()), nonce })
       let t
-      try { t = await template({ ccc, client, dir, lock: w.lock, message: words }) } catch (e) { log({ err: e.message }, 'proof not prepared'); return out(503, { error: 'busy' }) }
+      try { t = await template({ ccc, client, dir, lock: w.lock, message: words }) } catch { log({}, 'proof not prepared'); return out(503, { error: 'busy' }) }
       for (const [k, v] of asked) if (clock() - v.at > PROOF_AGE * 1000) asked.delete(k)
       if (asked.size > 5000) asked.delete(asked.keys().next().value)
-      asked.set(nonce, { ...w, link, uid: link ? who.uid : null, at: clock(), expect: { message: words, domain, account, nonce, chain: TESTNET, maxAgeSeconds: PROOF_AGE } })
+      asked.set(nonce, { ...w, link, by: link ? s.h : null, at: clock(), expect: { message: words, domain, account, nonce, chain: TESTNET, maxAgeSeconds: PROOF_AGE } })
       return out(200, { nonce, ready: t.ready, tx: JSON.parse(t.tx.stringify()) })
     }
     if (prover.busy()) return out(503, { error: 'busy' })
     const a = asked.get(String(j.nonce))
     asked.delete(String(j.nonce)) // once, whatever comes of it
-    if (!a || !j.tx || clock() - a.at > PROOF_AGE * 1000 || (a.link && (!who?.git || who.uid !== a.uid))) return out(400, { error: 'proof' })
+    if (!a || !j.tx || clock() - a.at > PROOF_AGE * 1000 || (a.link && s?.h !== a.by)) return out(400, { error: 'proof' })
     let r
-    try { r = await prover.verify({ lock: { codeHash: a.lock.codeHash, hashType: a.lock.hashType, args: a.lock.args }, tx: j.tx, expect: a.expect }) } catch (e) { log({ err: e.message }, 'proof not judged'); return out(503, { error: 'busy' }) }
-    if (!r.ok) { log({ why: r.reason.slice(0, 200) }, 'proof refused'); return out(400, { error: 'proof' }) }
-    // read again: the judging took time
-    const has = store.linkOf(a.owner), to = `${base}/badges/year?lang=${lang}`
+    try { r = await prover.verify({ lock: { codeHash: a.lock.codeHash, hashType: a.lock.hashType, args: a.lock.args }, tx: j.tx, expect: a.expect }) } catch { log({}, 'proof not judged'); return out(503, { error: 'busy' }) }
+    if (!r.ok) { log({}, 'proof refused'); return out(400, { error: 'proof' }) }
+    // read again: the judging took time, and the session may have ended
+    const has = store.linkOf(a.owner), to = `${base}/account?lang=${lang}`
     if (a.link) {
-      if (has && has.uid !== who.uid) return out(409, { error: 'taken' })
-      store.join({ uid: who.uid, login: who.login, made: who.made, owner: a.owner, address: a.address, at: clock() })
+      if (!sessions.has(s)) return out(401, { error: 'again' })
+      if (has && has.uid !== s.uid) return out(409, { error: 'taken' })
+      const old = store.link(s.uid)
+      if (old && old.owner !== a.owner) { store.unlink(s.uid, sending); money.forget(old.owner) }
+      store.join({ uid: s.uid, login: s.login, made: s.made, owner: a.owner, address: a.address, at: clock() })
+      sessions.endAll(s.uid, s)
       return out(200, { to })
     }
     if (!has) return out(404, { error: 'unknown' })
-    return out(200, { to }, { 'set-cookie': enter({ login: has.login, uid: has.uid, made: has.made }) })
+    return out(200, { to }, { 'set-cookie': enter({ uid: has.uid, login: has.login, made: has.made, via: 'wallet' }) })
   }
 
-  let running = false, seen = ''
+  let running = false, sending = false, seen = ''
   const tick = async () => {
     const now = store.waiting().map((c) => c.uid).join()
     if (running || !now || (!send && now === seen)) return
-    running = true
-    try { await round({ store, sorus, organizer, awards, send, log }); seen = now } catch (e) { log({ err: e.message }, 'round failed') } finally { running = false }
+    running = true; sending = send
+    try { await round({ store, sorus, organizer, awards, send, log, ids: COLLECTIONS }); seen = now } catch (e) { log({ err: e.message }, 'round failed') } finally { running = sending = false; store.settle() }
   }
   if (!offline) setInterval(tick, 20e3).unref()
-  return { open, handle: answer, store, card: yearCard }
+  return { open, handle: answer, store, sessions }
 }

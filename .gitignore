@@ -4,4 +4,4 @@ node_modules/
 lessons.json
 lessons-data.mjs
 public/wallet.js
-public/year-badge.js
+public/account.js

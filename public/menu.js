@@ -45,6 +45,19 @@ export function menuHtml(t, { base = '', lang = 'en', current = '', here = '', l
 <span class="pm-by"><a href="https://lusocryptolabs.com">${esc(t('by'))}</a> · <a href="https://x.com/lusocryptolabs">X</a> · <a href="https://github.com/LusoCryptoLabs/ckb-pulse">GitHub</a> · <a href="mailto:hello@lusocryptolabs.com">hello@lusocryptolabs.com</a> · <a href="https://github.com/LusoCryptoLabs/ckb-pulse/issues/new">${esc(t('m.issue'))}</a></span></div></div></details>`
 }
 
+// the account, next to the menu on every page: "Log in" for everyone, since the pages are the same for everyone and kept by
+// caches. The account page leaves a note in this browser, the GitHub number and when the session ends, and paintAccount
+// turns the link into the face of who is in. The note opens nothing: the session is a cookie no script can read
+let ACCOUNT = false
+export const accountOn = (v = true) => { ACCOUNT = v }
+export const NOTE = 'ckbpulse.account'
+export function accountHtml(t, { base = '', lang = 'en', current = '' } = {}) {
+  if (!ACCOUNT) return ''
+  return `<a class="pm-acct" href="${esc(href(base, '/account', lang))}" rel="nofollow" title="${esc(t('m.login'))}" aria-label="${esc(t('m.login'))}" data-in="${esc(t('m.account'))}"${current === 'account' ? ' aria-current="page"' : ''}><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6.5" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 17.5c1-7 12-7 13 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>${esc(t('m.login'))}</span></a>`
+}
+/** The GitHub number in the note, or null when there is none or its session is over. */
+export function noteOf(text, now = Date.now()) { try { const n = JSON.parse(text); return Number.isSafeInteger(n.id) && n.id > 0 && n.until > now ? n.id : null } catch { return null } }
+
 // sharing, the same everywhere: copy the link, X, Telegram, WhatsApp, and the picture the link shows. The link carries
 // the day, since X and Telegram keep a preview per address
 const SHARE_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 10v5.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -76,7 +89,7 @@ const BY = (t, base) => `<a class="pm-by-lcl" href="https://lusocryptolabs.com" 
 // `share` ({ url, title, image }) puts the share button next to the menu, the same place on every public page; a private
 // page passes none
 export function barHtml(t, { base = '', lang = 'en', current = '', here = '', share = null } = {}) {
-  return `<div class="pm-bar"><span class="pm-lock"><a class="pm-brand" href="${esc(href(base, '/?landing=1', lang))}"><i aria-hidden="true"></i>CKB Pulse</a>${BY(t, base)}</span>${viewsHtml(t, { base, lang, current })}${share ? shareHtml(t, share) : ''}${menuHtml(t, { base, lang, current, here })}</div>`
+  return `<div class="pm-bar"><span class="pm-lock"><a class="pm-brand" href="${esc(href(base, '/?landing=1', lang))}"><i aria-hidden="true"></i>CKB Pulse</a>${BY(t, base)}</span>${viewsHtml(t, { base, lang, current })}${share ? shareHtml(t, share) : ''}${accountHtml(t, { base, lang, current })}${menuHtml(t, { base, lang, current, here })}</div>`
 }
 
 // in a browser: one menu open at a time, closed by a tap outside it, by Escape, or by following one of its links
@@ -101,6 +114,18 @@ if (typeof document !== 'undefined') {
   })
   showLook()
   document.addEventListener('pm:drawn', showLook) // the live page draws its menu after this ran, and draws it again with a language
+  const paintAccount = () => {
+    let id = null
+    try { id = noteOf(localStorage.getItem(NOTE)) } catch {}
+    for (const a of id ? document.querySelectorAll('.pm-acct:not(.in)') : []) {
+      const img = new Image(24, 24)
+      img.alt = ''; img.src = `https://avatars.githubusercontent.com/u/${id}?s=48`
+      a.classList.add('in'); a.title = a.dataset.in; a.setAttribute('aria-label', a.dataset.in)
+      a.querySelector('svg').replaceWith(img); a.querySelector('span').textContent = a.dataset.in
+    }
+  }
+  paintAccount()
+  document.addEventListener('pm:drawn', paintAccount); document.addEventListener('pm:account', paintAccount)
   const OPEN = 'details.pmenu[open], details.pshare[open]'
   const shut = (except) => { for (const d of document.querySelectorAll(OPEN)) if (d !== except) d.open = false }
   document.addEventListener('click', async (e) => {
