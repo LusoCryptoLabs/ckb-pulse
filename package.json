@@ -13,7 +13,9 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@ckb-ccc/core": "^1.25.1",
     "@resvg/resvg-js": "^2.6.2",
+    "ckb-sorus": "0.1.2",
     "web-push": "^3.6.7"
   }
 }

@@ -68,9 +68,10 @@ test('wrappedOf: libraries of the projects, lessons from them, marks of the year
   assert.equal(wrappedOf({ year: YEAR, py: null }), null)
 })
 
-test('the year shown: this year, and last year until 15 January', () => {
+test('the year shown: this year, and last year until the end of January', () => {
   assert.equal(wrappedYear(Date.parse('2027-01-10T12:00:00Z')), 2026)
-  assert.equal(wrappedYear(Date.parse('2027-01-16T12:00:00Z')), 2027)
+  assert.equal(wrappedYear(Date.parse('2027-01-31T23:00:00Z')), 2026)
+  assert.equal(wrappedYear(Date.parse('2027-02-01T00:00:00Z')), 2027)
   assert.equal(wrappedYear(Date.parse('2026-12-01T00:00:00Z')), 2026)
 })
 

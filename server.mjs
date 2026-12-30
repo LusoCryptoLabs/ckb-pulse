@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 import { personMarks, isAI, start, snapshot, repoDetail, propose, proposal, highlightsNow, momentumNow, earnedBy, groupOf, personDetail, bus, health, news, repoWeek, knownRepos, peopleEvents, projectsNow, personProfile, peopleIn, latestUpdates } from './pulse.mjs'
 import { trends, repoRows, arrivals, rhythm, personYear, ecosystemYear, loadHistory } from './history.mjs'
 import { wrappedHome, wrappedPage, wrappedOf, wrappedYear, wr, LOGIN } from './wrapped.mjs'
+import { startBadges } from './badges.mjs'
 import { repoBadge, personBadge, allBadge } from './badge.mjs'
 import { earnedEmblem } from './emblem.mjs'
 import { initVisits, hit, here, visits, count, mcpUse } from './visits.mjs'
@@ -213,6 +214,8 @@ const OFFLINE = process.env.PULSE_OFFLINE === '1'
 if (!OFFLINE) startDigest({ leaders: highlightsNow, news, groupOf, publicUrl: PUBLIC_URL, forum: () => forumBrief(forumNow()) })
 if (!OFFLINE) startImpact({ repos: () => snapshot().repos, dir: DATA_DIR })
 if (!OFFLINE) startForum({ dir: DATA_DIR, known: knownRepos })
+// the year badge (badges.mjs): null, and its addresses not there, unless it is set up
+const badges = await startBadges({ dir: DATA_DIR, yearOf: wrappedFor, wrappedYear, offline: OFFLINE }).catch((err) => { console.warn('badges off:', err.message); return null })
 if (OFFLINE) loadHistory(DATA_DIR) // the long history is read from disk only; start() loads it when polling
 // the app icon, drawn once: four cells, two lit
 const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#121212"/><rect x="1.5" y="1.5" width="6.2" height="6.2" fill="#F4F1EB"/><rect x="8.3" y="1.5" width="6.2" height="6.2" fill="#5a5a56"/><rect x="1.5" y="8.3" width="6.2" height="6.2" fill="#5a5a56"/><rect x="8.3" y="8.3" width="6.2" height="6.2" fill="#E10600"/></svg>'
@@ -393,6 +396,12 @@ function handle(req, res) {
     hit('forum', ipOf(req), req.headers['user-agent'])
     return sendText(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'public, max-age=300', vary: LANG_VARY }, forumPage({ lang: langOf(url.searchParams, req), base: baseOf(req), url: `${baseOf(req)}/forum`, data: forumNow(), group: url.searchParams.get('c') }))
   }
+  if (badges && url.pathname.startsWith('/badges/')) {
+    const missing = () => { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found') }
+    if (req.method === 'GET') hit('badges', ipOf(req), req.headers['user-agent'])
+    badges.handle(req, res, url, { base: baseOf(req), lang: langOf(url.searchParams, req) }).then((r) => { if (r === false) missing() }).catch((err) => { console.warn('badges', err.message); if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' }); res.end('error') })
+    return
+  }
   // Wrapped: a person's year on CKB, only for a login someone asks for, never indexed (wrapped.mjs)
   if (url.pathname === '/wrapped' || url.pathname.startsWith('/wrapped/')) {
     const lang = langOf(url.searchParams, req), b = baseOf(req), year = wrappedYear(), asked = (url.searchParams.get('login') || '').trim().replace(/^@/, '').slice(0, 60)
@@ -409,7 +418,7 @@ function handle(req, res) {
     hit('wrapped', ipOf(req), req.headers['user-agent'])
     if (!x) return sendText(req, res, 404, priv, wrappedHome({ lang, base: b, url: `${b}/wrapped`, eco: ecosystemYear(year), asked: login.slice(0, 39) }))
     if (x.login !== login) { res.writeHead(301, { location: `/wrapped/${x.login}${url.search}`, 'cache-control': 'public, max-age=3600' }); return res.end() }
-    return sendText(req, res, 200, priv, wrappedPage({ lang, base: b, url: `${b}/wrapped/${x.login}`, x, eco: ecosystemYear(year), avatar: `https://avatars.githubusercontent.com/${encodeURIComponent(x.login)}?s=128` }))
+    return sendText(req, res, 200, priv, wrappedPage({ lang, base: b, url: `${b}/wrapped/${x.login}`, x, eco: ecosystemYear(year), avatar: `https://avatars.githubusercontent.com/${encodeURIComponent(x.login)}?s=128`, badge: badges?.open() === year }))
   }
   if (url.pathname === '/compare') {
     hit('compare', ipOf(req), req.headers['user-agent'])
@@ -439,7 +448,7 @@ function handle(req, res) {
   // what is kept about visitors and about people on the page, and how to ask to leave
   if (url.pathname === '/privacy') {
     hit('privacy', ipOf(req), req.headers['user-agent'])
-    return sendText(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'public, max-age=300', vary: LANG_VARY }, privacyPage({ lang: langOf(url.searchParams, req), base: baseOf(req), url: `${baseOf(req)}/privacy` }))
+    return sendText(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'public, max-age=300', vary: LANG_VARY }, privacyPage({ lang: langOf(url.searchParams, req), base: baseOf(req), url: `${baseOf(req)}/privacy`, badges: !!badges }))
   }
   // the lessons for the lines a pull request changed, for the GitHub Action (LusoCryptoLabs/ckb-pulse-action):
   // POST {chunks: [{path, start, code}], limit?}. The code is read and dropped, never stored or logged. 30 calls a minute an address.
