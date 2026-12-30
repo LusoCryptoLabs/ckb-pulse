@@ -1,7 +1,7 @@
 // The account of a person, and the year badge. They prove a GitHub login, link the CKB wallet they prove is theirs, see
 // what it holds, and may ask for the numbers of their year as a badge of Sorus (https://github.com/LusoCryptoLabs/sorus),
-// on the CKB testnet. The badge stays with that wallet, which pays nothing and can burn it. A linked wallet also enters
-// by itself. The link is kept here and shown to nobody; the badge is public, so asking for it is a step apart.
+// on the CKB testnet. The badge stays with that wallet, which pays nothing and can burn it. The way
+// in is always GitHub. The link is kept here and shown to nobody; the badge is public, so asking for it is a step apart.
 //
 // Off without all of these, and every address here answers 404:
 //   PULSE_GITHUB_ID, PULSE_GITHUB_SECRET   the app that proves the login; it asks GitHub for no permission
@@ -140,9 +140,9 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
 
   const starts = limiter({ each: 20, all: 600, clock }), backs = limiter({ each: 20, all: 600, clock }), acts = limiter({ each: 60, all: 1200, clock }), reads = limiter({ each: 40, all: 600, clock })
   const from = (req) => networkOf(ipOf(req))
-  const recent = (s) => s?.via === 'github' && clock() - s.githubAt < RECENT
+  const recent = (s) => !!s && clock() - s.githubAt < RECENT
   // where a login may lead back to, and nothing else
-  const BACK = { '': '', link: '#wallet-card', badge: '#badge', delete: '&open=delete#data' }
+  const BACK = { '': '', link: '#wallet-card', delete: '&open=delete#data' }
 
   async function answer(req, res, url, { base, lang }) {
     const secure = base.startsWith('https:'), here = `${base}/badges/github`, account = `${base}/account?lang=${lang}`
@@ -193,11 +193,11 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
         if (!r.ok || !u.login || !Number.isSafeInteger(u.id) || !u.created_at) throw new Error('no user')
         const l = store.link(u.id)
         if (l && l.login !== u.login) store.join({ ...l, login: u.login }) // a login can change; the number does not
-        return go(back + (BACK[to] ?? ''), [clear, enter({ uid: u.id, login: u.login, made: u.created_at, via: 'github' })])
+        return go(back + (BACK[to] ?? ''), [clear, enter({ uid: u.id, login: u.login, made: u.created_at })])
       } catch (e) { log({ err: e.message }, 'login failed'); return go(`${back}&e=login`, [clear]) }
     }
     if (req.method !== 'POST') return false
-    if (url.pathname === '/badges/ask' || url.pathname === '/badges/prove') return walletStep(req, res, url, { base, lang, s, enter })
+    if (url.pathname === '/badges/ask' || url.pathname === '/badges/prove') return walletStep(req, res, url, { base, lang, s })
     const act = url.pathname.match(/^\/account\/(out|out-all|unlink|delete|badge)$/)?.[1]
     if (!act) return false
     // the forms of this page only: another site cannot send them, whatever the browser does with the cookie
@@ -215,7 +215,6 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
     }
     const year = open()
     if (year === null) return go(account)
-    if (s.via !== 'github') return go(`${base}/badges/start?lang=${lang}&to=badge`)
     const x = stand(s, year)
     if (x.claim || !x.content || !linked) return go(account)
     if (store.wallet(year, linked.owner)) return page(400, { e: 'taken' })
@@ -223,11 +222,10 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
     return go(`${account}#badge`)
   }
 
-  // the two steps of a wallet: /badges/ask gives what to sign, /badges/prove judges it. With `link` the wallet is joined
-  // to the GitHub account of this session; without it, it enters as the account it was joined to. Whether a wallet is
-  // linked is said only to who proved it is theirs
+  // the two steps of a wallet, for who is in: /badges/ask gives what to sign, /badges/prove judges it and joins the wallet
+  // to the GitHub account of this session. That a wallet is of another account is said only to who proved it is theirs
   const asked = new Map(), often = limiter({ each: 30, all: 600, clock })
-  async function walletStep(req, res, url, { base, lang, s, enter }) {
+  async function walletStep(req, res, url, { base, lang, s }) {
     const out = (status, o, h = {}) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...h }); res.end(JSON.stringify(o)) }
     if (!same(req.headers.origin || '', new URL(base).origin)) return out(403, { error: 'origin' })
     if (often(from(req)) || (s && often(`uid:${s.uid}`))) return out(429, { error: 'busy' }, { 'retry-after': '60' })
@@ -238,39 +236,35 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
     if (!j || typeof j !== 'object') return out(400, { error: 'proof' })
     const domain = new URL(base).host
     if (url.pathname === '/badges/ask') {
-      const w = await ownerOf(j.address), link = j.link === true
+      if (!recent(s)) return out(401, { error: 'again' })
+      const w = await ownerOf(j.address)
       if (w.why) return out(400, { error: w.why })
-      if (link && !recent(s)) return out(401, { error: 'again' })
       const { message } = await import('ckb-ward/wallet')
-      const nonce = crypto.randomBytes(16).toString('hex'), account = link ? `github:${s.login}` : w.address
+      const nonce = crypto.randomBytes(16).toString('hex'), account = `github:${s.login}`
       const words = message({ domain, account, lock: w.lock, chain: TESTNET, issuedAt: new Date(clock()), nonce })
       let t
       try { t = await template({ ccc, client, dir, lock: w.lock, message: words }) } catch { log({}, 'proof not prepared'); return out(503, { error: 'busy' }) }
       for (const [k, v] of asked) if (clock() - v.at > PROOF_AGE * 1000) asked.delete(k)
       if (asked.size > 5000) asked.delete(asked.keys().next().value)
-      asked.set(nonce, { ...w, link, by: link ? s.h : null, at: clock(), expect: { message: words, domain, account, nonce, chain: TESTNET, maxAgeSeconds: PROOF_AGE } })
+      asked.set(nonce, { ...w, by: s.h, at: clock(), expect: { message: words, domain, account, nonce, chain: TESTNET, maxAgeSeconds: PROOF_AGE } })
       return out(200, { nonce, ready: t.ready, tx: JSON.parse(t.tx.stringify()) })
     }
     if (prover.busy()) return out(503, { error: 'busy' })
     const a = asked.get(String(j.nonce))
     asked.delete(String(j.nonce)) // once, whatever comes of it
-    if (!a || !j.tx || clock() - a.at > PROOF_AGE * 1000 || (a.link && s?.h !== a.by)) return out(400, { error: 'proof' })
+    if (!a || !j.tx || clock() - a.at > PROOF_AGE * 1000 || s?.h !== a.by) return out(400, { error: 'proof' })
     let r
     try { r = await prover.verify({ lock: { codeHash: a.lock.codeHash, hashType: a.lock.hashType, args: a.lock.args }, tx: j.tx, expect: a.expect }) } catch { log({}, 'proof not judged'); return out(503, { error: 'busy' }) }
     if (!r.ok) { log({}, 'proof refused'); return out(400, { error: 'proof' }) }
     // read again: the judging took time, and the session may have ended
-    const has = store.linkOf(a.owner), to = `${base}/account?lang=${lang}`
-    if (a.link) {
-      if (!sessions.has(s)) return out(401, { error: 'again' })
-      if (has && has.uid !== s.uid) return out(409, { error: 'taken' })
-      const old = store.link(s.uid)
-      if (old && old.owner !== a.owner) { store.unlink(s.uid, sending); money.forget(old.owner) }
-      store.join({ uid: s.uid, login: s.login, made: s.made, owner: a.owner, address: a.address, at: clock() })
-      sessions.endAll(s.uid, s)
-      return out(200, { to })
-    }
-    if (!has) return out(404, { error: 'unknown' })
-    return out(200, { to }, { 'set-cookie': enter({ uid: has.uid, login: has.login, made: has.made, via: 'wallet' }) })
+    const has = store.linkOf(a.owner)
+    if (!sessions.has(s)) return out(401, { error: 'again' })
+    if (has && has.uid !== s.uid) return out(409, { error: 'taken' })
+    const old = store.link(s.uid)
+    if (old && old.owner !== a.owner) { store.unlink(s.uid, sending); money.forget(old.owner) }
+    store.join({ uid: s.uid, login: s.login, made: s.made, owner: a.owner, address: a.address, at: clock() })
+    sessions.endAll(s.uid, s)
+    return out(200, { to: `${base}/account?lang=${lang}` })
   }
 
   let running = false, sending = false, seen = ''

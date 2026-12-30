@@ -13,7 +13,7 @@ import { encodeYear, decodeYear, isOf, yearCard } from '../year-badge.mjs'
 import { openYear, claimStore, round, startBadges, collectionName } from '../badges.mjs'
 import { accountPage } from '../account-page.mjs'
 import { Awards } from '../sorus-awards.mjs'
-import { networkOf, limiter } from '../sessions.mjs'
+import { networkOf, limiter, sessionStore } from '../sessions.mjs'
 import { balances } from '../balance.mjs'
 
 const X = { login: 'Octo-Cat', year: 2026, commits: 521, months: [0, 0, 17, 11, 0, 2, 1, 0, 43, 103, 334, 10], best: 10, weeks: 18, top: 4, rank: 12, people: 362, since: '2025-11' }
@@ -161,7 +161,7 @@ test('only a linked wallet gets it, asked for on this page and nowhere else, onc
   const c = await enter('ana'), other = await enter('carol')
   assert.match(await show(c), /anyone can find out that this wallet is yours/); assert.match(await show(c), /Get my badge/)
   assert.match(await show(other), /Connect my wallet/); assert.match(await show(other), /Connect your wallet first/); assert.ok(!(await show(other)).includes('Get my badge'))
-  assert.match(await (await at('/account?lang=en')).text(), /<div id="again" hidden><button[^>]*data-link="0"/, 'GitHub first')
+  assert.ok(!/id="wallet"/.test(await (await at('/account?lang=en')).text()), 'GitHub first')
   await get(other); assert.equal((await get(c, { origin: 'https://evil.example' })).status, 403); await get(''); assert.deepEqual(file().claims, [])
   await Promise.all([get(c), get(c)]); await get(c)
   const [x, ...more] = file().claims; assert.equal(more.length, 0); assert.equal(x.owner, OWNER); assert.ok(isOf(x.content, 'alice'))
@@ -185,22 +185,23 @@ const ADDR2 = 'ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqdav7nzz
 const args = async (a) => { const { ccc } = await import('@ckb-ccc/core'); return (await ccc.Address.fromString(a, new ccc.ClientPublicTestnet({ url: 'http://127.0.0.1:1' }))).script.args }
 const good = (a, args) => ({ nonce: a.nonce, tx: { nonce: a.nonce, args } })
 
-test('a wallet is linked by its own signature, enters alone after that, and is unlinked all year', async () => {
+test('a wallet is linked by its own signature, never enters alone, and is unlinked all year', async () => {
   const s = await site({ now: Date.UTC(2026, 5, 1) }), c = await s.enter('ana'), lock = await args(ADDR)
-  const a = await s.post('/badges/ask', { address: ADDR, link: true }, c); assert.equal(a.status, 200); assert.equal(a.ready, false)
+  const a = await s.post('/badges/ask', { address: ADDR }, c); assert.equal(a.status, 200); assert.equal(a.ready, false)
   assert.equal((await s.post('/badges/prove', good(a, lock), c)).status, 200)
   assert.match(s.judged[0].expect.message, /github:Alice/); assert.equal(s.judged[0].lock.args, lock); assert.deepEqual(s.links().map((l) => [l.uid, l.owner]), [[1, OWNER]])
-  const e = await s.post('/badges/ask', { address: ADDR }), r = await s.post('/badges/prove', good(e, lock)); assert.equal(r.status, 200); assert.ok(r.cookie.startsWith('pulse='))
-  const h = await (await s.call('/account', { cookie: r.cookie })).text(); assert.match(h, /Unlink it/); assert.ok(!h.includes('/account/badge'), 'closed in June')
-  assert.equal((await s.post('/badges/ask', { address: ADDR2, link: true }, r.cookie)).error, 'again', 'a wallet session changes no link')
-  assert.equal((await s.call('/account/unlink', { cookie: r.cookie, body: {}, origin: 'https://evil.example' })).status, 403); assert.equal(s.links().length, 1)
-  await s.call('/account/unlink', { cookie: r.cookie, body: {} }); assert.deepEqual(s.links(), []); s.end()
+  for (const x of [undefined, 'pulse=x']) assert.deepEqual(await s.post('/badges/ask', { address: ADDR }, x).then((r) => [r.status, r.error]), [401, 'again'], 'without GitHub a wallet has no way in')
+  const n = await s.post('/badges/ask', { address: ADDR }, c), alone = await s.post('/badges/prove', good(n, lock)); assert.equal(alone.error, 'proof'); assert.ok(!alone.cookie)
+  assert.ok(!/id="wallet"/.test(await (await s.call('/account')).text()), 'no wallet button before GitHub')
+  const h = await (await s.call('/account', { cookie: c })).text(); assert.match(h, /Unlink it/); assert.ok(!h.includes('/account/badge'), 'closed in June')
+  assert.equal((await s.call('/account/unlink', { cookie: c, body: {}, origin: 'https://evil.example' })).status, 403); assert.equal(s.links().length, 1)
+  await s.call('/account/unlink', { cookie: c, body: {} }); assert.deepEqual(s.links(), []); s.end()
 })
 test('whether a wallet is linked is said only to who proves it', async () => {
   const s = await site({ links: [link(1, 'Alice')] }), lock = await args(ADDR), lock2 = await args(ADDR2), d = await s.enter('carol')
-  const [a, b, t] = [await s.post('/badges/ask', { address: ADDR }), await s.post('/badges/ask', { address: ADDR2 }), await s.post('/badges/ask', { address: ADDR, link: true }, d)]
-  assert.deepEqual([a, b, t].map((x) => [x.status, Object.keys(x).join()]), Array(3).fill([200, Object.keys(a).join()]))
-  assert.equal((await s.post('/badges/prove', good(b, lock2))).error, 'unknown'); assert.equal((await s.post('/badges/prove', good(t, lock), d)).error, 'taken'); s.end()
+  const [a, b] = [await s.post('/badges/ask', { address: ADDR }, d), await s.post('/badges/ask', { address: ADDR2 }, d)]
+  assert.deepEqual([a, b].map((x) => [x.status, Object.keys(x).join()]), Array(2).fill([200, Object.keys(a).join()]))
+  assert.equal((await s.post('/badges/prove', good(a, lock), d)).error, 'taken'); assert.equal((await s.post('/badges/prove', good(b, lock2), d)).status, 200); s.end()
 })
 test('a session ends: by hand, on every device, after 7 days unused and after 30 in all', async () => {
   const s = await site({ links: [link(1, 'Alice')] }), inside = async (c) => /@Alice/.test(await (await s.call('/account', { cookie: c })).text())
@@ -216,9 +217,9 @@ test('a session ends: by hand, on every device, after 7 days unused and after 30
 test('an old session cannot change the wallet nor delete; a new link ends the other sessions', async () => {
   const s = await site({ links: [link(1, 'Alice')] }), c = await s.enter('ana'), other = await s.enter('ana'), lock2 = await args(ADDR2)
   s.clock.now += 601e3
-  assert.equal((await s.post('/badges/ask', { address: ADDR2, link: true }, c)).error, 'again')
+  assert.equal((await s.post('/badges/ask', { address: ADDR2 }, c)).error, 'again')
   assert.match((await s.call('/account/delete', { cookie: c, body: {} })).headers.get('location'), /\/badges\/start\?lang=en&to=delete$/); assert.equal(s.links()[0].owner, OWNER)
-  const n = await s.enter('ana'), a = await s.post('/badges/ask', { address: ADDR2, link: true }, n); assert.equal((await s.post('/badges/prove', good(a, lock2), n)).status, 200)
+  const n = await s.enter('ana'), a = await s.post('/badges/ask', { address: ADDR2 }, n); assert.equal((await s.post('/badges/prove', good(a, lock2), n)).status, 200)
   assert.notEqual(s.links()[0].owner, OWNER); assert.equal(s.links().length, 1)
   for (const [x, want] of [[c, false], [other, false], [n, true]]) assert.equal(/@Alice/.test(await (await s.call('/account', { cookie: x })).text()), want)
   s.end()
@@ -246,9 +247,9 @@ test('who takes a login that was free sees nothing of who had it, and gets no ba
   const t = setup(), store = claimStore(t.dir); store.add(t.claim(1, 'ana')); await t.run(store); store.add(t.claim(2, 'ana')); await t.run(store)
   assert.deepEqual(store.all().map((x) => [x.uid, x.number]), [[1, 1]]); assert.equal(t.sorus.cols[0].badges.length, 1)
 })
-test('with a wallet session the badge asks for GitHub', async () => {
-  const s = await site({ now: JAN, links: [link(1, 'Alice')] }), e = await s.post('/badges/ask', { address: ADDR }), r = await s.post('/badges/prove', good(e, await args(ADDR)))
-  assert.match((await s.call('/account/badge', { cookie: r.cookie, body: {} })).headers.get('location'), /\/badges\/start\?lang=en&to=badge$/); assert.deepEqual(s.data().claims, []); s.end()
+test('a session kept from a wallet login is not in any more', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 's-')), token = 't'.repeat(43), h = crypto.createHash('sha256').update(token).digest('hex'), now = Date.now(), one = { h, uid: 1, login: 'Alice', made: '2020-01-01T00:00:00Z', start: now, seen: now }
+  for (const [githubAt, want] of [[now, true], [0, false]]) { fs.writeFileSync(path.join(d, 'sessions.json'), JSON.stringify([{ ...one, githubAt }])); assert.equal(!!sessionStore(d).get(token), want) }
 })
 test('the login goes back only to places known here', async () => {
   const s = await site(), where = async (to) => { const r = await s.call('/badges/start?to=' + to), u = new URL(r.headers.get('location')); seen.challenge = u.searchParams.get('code_challenge'); return (await s.call(`/badges/github?code=ana&state=${u.searchParams.get('state')}`, { cookie: jar(r) })).headers.get('location').replace(/^http:\/\/[^/]+/, '') }
@@ -266,7 +267,7 @@ test('a network counts as one, and one that asks too much does not shut out the 
   const over = limiter({ each: 2, all: 5, clock: () => 0, most: 3 }); assert.deepEqual(['a', 'a', 'a', 'a', 'a', 'b', 'b', 'c'].map(over), [false, false, true, true, true, false, false, false]); assert.equal(over('d'), true)
 })
 test('a proof is good once, for ten minutes, for the one who asked and the wallet named', async () => {
-  const s = await site(), c = await s.enter('ana'), other = await s.enter('carol'), lock = await args(ADDR), want = () => s.post('/badges/ask', { address: ADDR, link: true }, c)
+  const s = await site(), c = await s.enter('ana'), other = await s.enter('carol'), lock = await args(ADDR), want = () => s.post('/badges/ask', { address: ADDR }, c)
   let a = await want(); assert.equal((await s.post('/badges/prove', good(a, await args(ADDR2)), c)).error, 'proof'); assert.equal((await s.post('/badges/prove', good(a, lock), c)).error, 'proof', 'spent by the failed try')
   a = await want(); assert.equal((await s.post('/badges/prove', good(a, lock), other)).error, 'proof'); a = await want(); assert.equal((await s.post('/badges/prove', good(a, lock))).error, 'proof')
   a = await want(); assert.equal((await s.post('/badges/prove', good(a, lock), c, 'https://evil.example')).status, 403)
@@ -277,16 +278,16 @@ test('a proof is good once, for ten minutes, for the one who asked and the walle
 })
 test('a wallet belongs to one account, also when two prove it at once', async () => {
   const s = await site(), c = await s.enter('ana'), d = await s.enter('carol'), lock = await args(ADDR)
-  const [a, b] = [await s.post('/badges/ask', { address: ADDR, link: true }, c), await s.post('/badges/ask', { address: ADDR, link: true }, d)]
+  const [a, b] = [await s.post('/badges/ask', { address: ADDR }, c), await s.post('/badges/ask', { address: ADDR }, d)]
   const r = await Promise.all([s.post('/badges/prove', good(a, lock), c), s.post('/badges/prove', good(b, lock), d)])
   assert.deepEqual(r.map((x) => x.status).sort(), [200, 409]); assert.equal(s.links().length, 1); s.end()
 })
 test('what is not a testnet address, or too much, is refused; a full judge says so and keeps the nonce', async () => {
   let full = true
   const s = await site({ prover: { busy: () => full, verify: async () => ({ ok: true, reason: '' }) } }), c = await s.enter('ana')
-  for (const [address, why] of [['hello', 'address'], [ADDR.slice(0, -1) + 'x', 'address'], ['ckb1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq', 'mainnet'], [{ a: 1 }, 'address'], [undefined, 'address']]) assert.equal((await s.post('/badges/ask', { address, link: true }, c)).error, why)
+  for (const [address, why] of [['hello', 'address'], [ADDR.slice(0, -1) + 'x', 'address'], ['ckb1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq', 'mainnet'], [{ a: 1 }, 'address'], [undefined, 'address']]) assert.equal((await s.post('/badges/ask', { address }, c)).error, why)
   assert.equal((await s.post('/badges/ask', { address: 'x'.repeat(200_001) }, c)).status, 413)
-  const a = await s.post('/badges/ask', { address: ADDR, link: true }, c); assert.equal((await s.post('/badges/prove', { nonce: a.nonce, tx: {} }, c)).status, 503); full = false
+  const a = await s.post('/badges/ask', { address: ADDR }, c); assert.equal((await s.post('/badges/prove', { nonce: a.nonce, tx: {} }, c)).status, 503); full = false
   assert.equal((await s.post('/badges/prove', { nonce: a.nonce, tx: {} }, c)).status, 200)
   for (let i = 0; i < 30; i++) await s.post('/badges/ask', { address: 'x' }, c)
   assert.equal((await s.post('/badges/ask', { address: 'x' }, c)).status, 429); s.end()
