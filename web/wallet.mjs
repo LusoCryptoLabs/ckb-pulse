@@ -21,9 +21,16 @@ class Wallets extends ccc.SignersController {
     try { await this.addSigners('Cellula', CELLULA, [{ name: 'CKB', signer: new Cellula(c.client) }], c) } catch {} // one wallet never keeps the others out
     await super.addRealSigners(c)
   }
+  // The connector says it closed before it says who connected, so the wallet itself is followed.
+  async addSigner(wallet, icon, info, c) {
+    const { signer } = info, connect = signer.connect.bind(signer)
+    signer.connect = async () => { await connect(); if (await signer.isConnected()) end(signer) }
+    return super.addSigner(wallet, icon, info, c)
+  }
 }
 
 let box = null, waiting = null
+const end = (v) => { if (box) { box.style.display = 'none'; box.requestUpdate?.() } const w = waiting; waiting = null; w?.(v) }
 /** Opens the list of wallets; the signer the person chose, or null when they closed it. */
 export function choose() {
   if (!box) {
@@ -31,8 +38,7 @@ export function choose() {
     box = document.createElement('ccc-connector')
     Object.assign(box, { client, clientOptions: [{ name: 'CKB Testnet', client }], signersController: new Wallets(), name: 'CKB Pulse', icon: new URL('/icon-192.png', location.href).href, hideKhie: true })
     box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:none;--background:#fff;--divider:#eee;--btn-primary:#f8f8f8;--btn-primary-hover:#efeeee;--btn-secondary:#ddd;--btn-secondary-hover:#ccc;--btn-color:currentColor;--icon-primary:#1e1e1e;--icon-secondary:#666;color:#1e1e1e;--tip-color:#666'
-    const end = (v) => { box.style.display = 'none'; box.requestUpdate?.(); const w = waiting; waiting = null; w?.(v) }
-    box.addEventListener('connection', (e) => { e.stopPropagation(); const o = e.connectionOwner, c = o && o.isValid !== false ? o.value : null; if (c && waiting) end(c.signerInfo.signer) })
+    box.addEventListener('connection', (e) => e.stopPropagation())
     box.addEventListener('close', () => end(null))
     document.body.append(box)
   }
