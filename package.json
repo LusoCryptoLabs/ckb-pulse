@@ -7,13 +7,23 @@
   "license": "MIT",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "build": "node scripts/build-wallet.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@ckb-ccc/core": "1.23.0",
     "@resvg/resvg-js": "^2.6.2",
+    "ckb-sorus": "0.1.2",
+    "ckb-vm-js": "0.2.0",
+    "ckb-ward": "0.10.0",
     "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@ckb-ccc/connector": "2.3.2",
+    "cellula-sdk": "0.3.22",
+    "esbuild": "0.28.2"
   }
 }

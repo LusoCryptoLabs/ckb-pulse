@@ -1,4 +1,4 @@
-// Wrapped: one person's year on CKB, and the year of the whole ecosystem, for December and the first half of January.
+// Wrapped: one person's year on CKB, and the year of the whole ecosystem, for December and January.
 // His "Sim" of 2026-11-29 opened this one exception to "no page per person": a page shows only when someone asks for a
 // login, it is never in the sitemap and says noindex. Everything comes from what Pulse already keeps: commits per week
 // from GitHub's contributor statistics (history.mjs, the whole year), the marks a person earned (awards.mjs), the
@@ -14,8 +14,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 export const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/
 const short = (name) => String(name || '').split('/').pop()
 
-// the year a Wrapped is about: this year, and last year until the middle of January
-export const wrappedYear = (now = Date.now()) => { const d = new Date(now); return d.getUTCMonth() === 0 && d.getUTCDate() <= 15 ? d.getUTCFullYear() - 1 : d.getUTCFullYear() }
+// the year a Wrapped is about: this year, and last year until the end of January (its badge opens on the 8th, badges.mjs)
+export const wrappedYear = (now = Date.now()) => { const d = new Date(now); return d.getUTCMonth() === 0 ? d.getUTCFullYear() - 1 : d.getUTCFullYear() }
 
 const WR = {
   en: {
@@ -30,6 +30,7 @@ const WR = {
     ecoFresh: 'made their first commit', ecoCommits: 'commits', ecoRepos: 'projects with work', ecoMonths: 'People committing, month by month',
     another: "See someone else's year", note: 'Public commits on GitHub to the projects Pulse follows, counted by week. More commits is more work, not better work. Until {day}.',
     ai: 'AI account: left out of the places of others.', mk_since: 'First month with commits', mk_months6: 'Sixth month with commits', mk_merged: 'First pull request merged',
+    badge: 'Is this you?', badgeHelp: 'Your year can go to your CKB wallet as a badge. You pay nothing.', badgeGo: 'Get your badge',
     wk: 'active weeks', months: 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
   },
   pt: {
@@ -44,6 +45,7 @@ const WR = {
     ecoFresh: 'fizeram o primeiro commit', ecoCommits: 'commits', ecoRepos: 'projetos com trabalho', ecoMonths: 'Pessoas com commits, mês a mês',
     another: 'Ver o ano de outra pessoa', note: 'Commits públicos no GitHub nos projetos que o Pulse segue, contados por semana. Mais commits é mais trabalho, não melhor trabalho. Até {day}.',
     ai: 'Conta de IA: fica fora dos lugares dos outros.', mk_since: 'Primeiro mês com commits', mk_months6: 'Sexto mês com commits', mk_merged: 'Primeiro pull request aceite',
+    badge: 'És tu?', badgeHelp: 'O teu ano pode ir para a tua carteira CKB, em badge. Não pagas nada.', badgeGo: 'Receber o teu badge',
     wk: 'semanas ativas', months: 'jan fev mar abr mai jun jul ago set out nov dez',
   },
   zh: {
@@ -58,6 +60,7 @@ const WR = {
     ecoFresh: '人首次提交', ecoCommits: '次提交', ecoRepos: '个项目有工作', ecoMonths: '每月提交代码的人数',
     another: '查看另一个人的一年', note: '统计 GitHub 上 Pulse 关注的项目中的公开提交，按周计算。提交越多表示工作越多，而不是工作越好。截至 {day}。',
     ai: 'AI 账户：不计入其他人的排名。', mk_since: '第一个有提交的月份', mk_months6: '第六个有提交的月份', mk_merged: '第一个被合并的拉取请求',
+    badge: '这是你吗？', badgeHelp: '你的这一年可以做成徽章，送到你的 CKB 钱包。不用付费。', badgeGo: '领取你的徽章',
     wk: '活跃周数', months: '1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月',
   },
 }
@@ -117,13 +120,13 @@ form.wrf button{justify-self:start;min-height:44px;padding:0 22px;border:0;backg
 @media (min-width:640px){form.wrf{grid-template-columns:1fr auto;align-items:end}.nums{grid-template-columns:repeat(4,1fr)}}
 .sub{color:var(--mut);font-size:14px}`
 
-function shell({ lang, base, url, here, title, desc, img, share, body }) {
+export function shell({ lang, base, url, here, title, desc, img, share, body, head = '' }) {
   const t = words(lang)
   const og = [['og:type', 'website'], ['og:site_name', 'CKB Pulse'], ['og:title', title], ['og:description', desc], ...(img ? [['og:image', img], ['og:image:width', '1200'], ['og:image:height', '630']] : [])]
     .map(([k, v]) => `<meta property="${k}" content="${esc(v)}">`).join('') + (img ? `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${esc(img)}">` : '')
   return `<!doctype html><html lang="${lang === 'zh' ? 'zh-CN' : lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}"><meta name="robots" content="noindex">${og}
-${menuHead(base)}<style>${CSS}${WR_CSS}</style></head><body><main>
+${menuHead(base)}<style>${CSS}${WR_CSS}</style>${head}</head><body><main>
 ${pageBar(t, { base, lang, current: 'wrapped', here, share })}
 ${body}
 ${pageFoot(t, url)}
@@ -152,7 +155,7 @@ ${form(w, base, lang, asked)}${miss}
 }
 
 /** /wrapped/<login>: one person's year, slide by slide, then the ecosystem's. */
-export function wrappedPage({ lang, base, url, x, eco, avatar = '', now = Date.now() }) {
+export function wrappedPage({ lang, base, url, x, eco, avatar = '', badge = false, now = Date.now() }) {
   const w = wr(lang), t = words(lang), title = `${x.login} · ${w('hero', { year: x.year })} · CKB Pulse`
   const desc = `${x.commits} ${w('commits')} · ${w('weeks', { n: x.weeks, of: weeksOf(x.year, now) })}`
   const repo = (r) => `<li><div><a href="${esc(base)}/project/${r.name.split('/').map(encodeURIComponent).join('/')}?lang=${lang}">${esc(short(r.name))}</a><small>${esc(r.name.split('/')[0])}</small></div><span>${r.commits}</span></li>`
@@ -166,6 +169,7 @@ export function wrappedPage({ lang, base, url, x, eco, avatar = '', now = Date.n
     `<section class="slide"><div class="mid">${esc(place)}</div>${x.ai ? '' : `<p>${esc(w('place', { rank: x.rank, n: x.people }))}</p>`}<p>${esc(x.arrived ? w('arrived', { month: w.month(x.since) }) : w('since', { month: w.month(x.since) }))}</p></section>`,
   ]
   if (x.marks.length || x.lessons) slides.push(`<section class="slide">${x.marks.length ? `<span class="k">${esc(w('marks', { year: x.year }))}</span><ul class="chips">${x.marks.map((m) => `<li>${esc(w('mk_' + m.id))}</li>`).join('')}</ul>` : ''}${x.lessons ? `<p>${esc(x.lessons === 1 ? w('lesson1') : w('lessons', { n: x.lessons }))}</p>` : ''}</section>`)
+  if (badge && !x.ai) slides.push(`<section class="slide"><div class="mid">${esc(w('badge'))}</div><p>${esc(w('badgeHelp'))}</p><p><a href="${esc(base)}/badges/year?lang=${lang}" rel="nofollow">${esc(w('badgeGo'))}</a></p></section>`)
   const here = `/wrapped/${x.login}`, img = `${base}/og/wrapped.png?login=${encodeURIComponent(x.login)}&lang=${lang}&y=${x.year}&c=${x.commits}`
   const body = `${crumbs(t, { base, lang, trail: [[w('nav'), '/wrapped'], [x.login, null]] })}
 <div class="wr">${slides.join('\n')}
