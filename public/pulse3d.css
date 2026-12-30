@@ -435,6 +435,7 @@ body.bars .now .ticker { white-space: nowrap; }
   .search input { width: 170px; }
   .filt-btn .lbl-txt { display: none; }
 }
+@media (min-width: 861px) and (max-width: 959px) { .search input { width: 120px; } }
 
 /* phones */
 @media (max-width: 860px) {

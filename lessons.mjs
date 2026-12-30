@@ -12,6 +12,7 @@ import { words } from './cards.mjs'
 import { CSS, pageFoot, pageBar, menuHead, menuScript, pageHead, maker, langLinks, crumbs } from './digest.mjs'
 import { isOptedOut, OWN_ACCOUNTS } from './config.mjs'
 import { rpcServer } from './mcp.mjs'
+import { ours } from './csp.mjs'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -523,7 +524,7 @@ ${pageBar(t, { base, lang, current: '', here: `${pre}/review` })}
 ${pageHead({ crumbs: crumbs(t, { base, lang, trail: [[t('ls.nav'), pre], [t('ls.rev.h'), null]] }), eyebrow: t('ls.nav'), title: t('ls.rev.h'), lede: esc(t('ls.rev.p')) })}
 <p><a href="${esc(base)}${pre}?lang=${lang}">${esc(t('ls.back'))}</a></p>
 <div id="rv" aria-live="polite"></div>
-<script>(function(){var C=${json(cards)},U=${json(ui)},K='lessons.review.${pub ? 'pub' : 'priv'}',DAY=864e5,NEW=5,box=document.getElementById('rv');
+${ours(`<script>(function(){var C=${json(cards)},U=${json(ui)},K='lessons.review.${pub ? 'pub' : 'priv'}',DAY=864e5,NEW=5,box=document.getElementById('rv');
 function load(){try{return JSON.parse(localStorage.getItem(K))||{}}catch(e){return {}}}
 function save(s){try{localStorage.setItem(K,JSON.stringify(s))}catch(e){}}
 var S=load(),now=Date.now(),today=new Date(now).toISOString().slice(0,10);
@@ -539,7 +540,7 @@ var r2=el('div',null,'row');var again=el('button',U.again),know=el('button',U.kn
 var wasNew=!S[c.id];
 function grade(ok){var r=S[c.id]||{box:0};r.box=ok?Math.min(5,r.box+(wasNew?0:1)):0;r.due=now+Math.pow(2,r.box)*DAY;S[c.id]=r;if(wasNew){S._new=(S._day===today?(S._new||0):0)+1;S._day=today}save(S);draw()}
 again.onclick=function(){grade(false)};know.onclick=function(){grade(true)}}}
-draw()})()</script>
+draw()})()</script>`)}
 ${pageFoot(t, url)}
 </main>${menuScript(base)}</body></html>`
 }

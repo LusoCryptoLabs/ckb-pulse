@@ -83,6 +83,20 @@
 @media (pointer: coarse) and (max-width: 360px) { .pm-btn, .pm-bar .ps-btn { min-width: 40px; height: 40px; } }
 @media print { .pmenu, .pm-views { display: none; } }
 
+/* the account (accountHtml in menu.js): the height and corners of the menu button; the word shows where there is room */
+.pm-acct { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 38px; min-width: 38px; padding: 0 12px; border: 1px solid var(--pm-line, var(--line)); border-radius: 10px; background: var(--pm-glass, var(--glass)); color: var(--pm-fg, var(--fg)); font: 500 13px var(--font-ui, system-ui, sans-serif); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.pm-acct:hover, .pm-acct[aria-current="page"] { border-color: var(--pm-lime, var(--lime)); }
+.pm-acct:focus-visible { outline: 2px solid var(--pm-lime, var(--lime)); outline-offset: 2px; }
+.pm-acct svg { flex: none; width: 18px; height: 18px; } .pm-acct img { flex: none; width: 24px; height: 24px; }
+.pm-bar .pm-acct { order: 3; }
+.top .pm-acct { margin-right: 8px; }
+@media (max-width: 1199px) { .top .pm-acct { padding: 0; width: 38px; } .top .pm-acct span { display: none; } }
+@media (max-width: 860px) { .top .pm-acct { margin-right: 6px; } }
+@media (max-width: 480px) { .pm-bar { gap: 8px; } .pm-bar .pm-acct { padding: 0; width: 38px; } .pm-bar .pm-acct span { display: none; } }
+@media (pointer: coarse) { .pm-acct { min-width: 44px; height: 44px; } }
+@media (pointer: coarse) and (max-width: 360px) { .pm-acct { min-width: 40px; height: 40px; } .top .pm-acct { width: 40px; } }
+@media print { .pm-acct { display: none; } }
+
 /* sharing (shareHtml in menu.js): a pill that opens a small list of where to share */
 .pshare { position: relative; display: inline-block; }
 .ps-btn { list-style: none; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font: 500 13px var(--font-ui, system-ui, sans-serif); color: var(--fg, #f0ece2); border: 1px solid var(--edge, #36322a); border-radius: 999px; padding: 6px 13px; background: rgba(20, 18, 14, 0.8); -webkit-tap-highlight-color: transparent; }

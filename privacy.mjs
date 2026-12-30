@@ -4,7 +4,7 @@ import { today } from './public/menu.js'
 import { CSS, READING_CSS, pageFoot, pageBar, menuHead, menuScript, pageHead, crumbs } from './digest.mjs'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-const PARTS = ['shows', 'visits', 'counts', 'device', 'notices', 'history', 'badge', 'leave', 'sale']
+const PARTS = ['shows', 'visits', 'counts', 'device', 'notices', 'history', 'account', 'cookies', 'leave', 'sale']
 
 export function privacyPage({ lang, base, url, badges = false }) {
   const t = words(lang), title = `CKB Pulse · ${t('pv.title')}`, desc = t('pv.lead')
@@ -13,7 +13,7 @@ export function privacyPage({ lang, base, url, badges = false }) {
 ${menuHead(base)}<style>${CSS}${READING_CSS}</style></head><body><main>
 ${pageBar(t, { base, lang, current: '', here: '/privacy', share: { url: `${url}?lang=${lang}&d=${today()}`, title } })}
 ${pageHead({ crumbs: crumbs(t, { base, lang, trail: [[t('me.nav'), '/method'], [t('pv.nav'), null]] }), eyebrow: t('pv.nav'), title: t('pv.h1'), lede: esc(desc) })}
-${PARTS.filter((id) => id !== 'badge' || badges).map((id) => `<section class="me" id="${id}"><h2>${esc(t(`pv.${id}.h`))}</h2><p>${esc(t(`pv.${id}.p`))}</p></section>`).join('\n')}
+${PARTS.filter((id) => !['account', 'cookies'].includes(id) || badges).map((id) => `<section class="me" id="${id}"><h2>${esc(t(`pv.${id}.h`))}</h2><p>${esc(t(`pv.${id}.p`))}</p></section>`).join('\n')}
 <section class="me" id="contact"><h2>${esc(t('pv.contact.h'))}</h2><p>${esc(t('pv.contact.p'))}</p><p class="go"><a href="mailto:hello@lusocryptolabs.com">${esc(t('pv.contact.a'))}</a></p></section>
 ${pageFoot(t, url)}
 </main>${menuScript(base)}</body></html>`

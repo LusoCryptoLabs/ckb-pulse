@@ -7,6 +7,7 @@ import { words } from './cards.mjs'
 import { barHtml, today } from './public/menu.js'
 import { withStamp } from './og.mjs'
 import { MIGRATE_SCRIPT } from './migrate.mjs'
+import { ours } from './csp.mjs'
 import { forumBriefHtml } from './forum.mjs'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
@@ -22,7 +23,7 @@ export const pageBar = barHtml
 // the look, set before the first paint, only when the person chose one in the menu (Auto, Dark or Light) or in a link
 // (?theme=dark, ?theme=light, ?theme=auto). Auto is no attribute at all: theme.css follows the device's own setting and
 // keeps following it. Older values (lcl, lcl-light) still count, and old means auto. The choice is kept in this browser.
-export const THEME_SCRIPT = `<script>(function(){var d=document.documentElement,K='ckbpulse.theme',m={dark:'dark',light:'light',lcl:'dark','lcl-light':'light'},has=function(o,k){return Object.prototype.hasOwnProperty.call(o,k)},c=null;try{var q=new URLSearchParams(location.search).get('theme');if(q==='auto'||q==='old'){localStorage.removeItem(K)}else if(q&&has(m,q)){c=m[q];localStorage.setItem(K,c)}else{var s=localStorage.getItem(K);if(s&&has(m,s))c=m[s]}}catch(e){}if(c)d.dataset.theme=c})()</script>`
+export const THEME_SCRIPT = ours(`<script>(function(){var d=document.documentElement,K='ckbpulse.theme',m={dark:'dark',light:'light',lcl:'dark','lcl-light':'light'},has=function(o,k){return Object.prototype.hasOwnProperty.call(o,k)},c=null;try{var q=new URLSearchParams(location.search).get('theme');if(q==='auto'||q==='old'){localStorage.removeItem(K)}else if(q&&has(m,q)){c=m[q];localStorage.setItem(K,c)}else{var s=localStorage.getItem(K);if(s&&has(m,s))c=m[s]}}catch(e){}if(c)d.dataset.theme=c})()</script>`)
 // the browser's own bars (theme-color) and form controls follow the device too
 export const LOOK_META = `<meta name="color-scheme" content="dark light"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#F4F1EB">`
 // the tab icon, one svg and two pngs, with a version in the address so a browser asks again
@@ -30,7 +31,7 @@ export const ICON_VERSION = 'lcl1'
 export const iconLinks = (base) => `<link rel="icon" type="image/svg+xml" href="${esc(base)}/icon.svg?v=${ICON_VERSION}"><link rel="icon" type="image/png" sizes="32x32" href="${esc(base)}/icon-32.png?v=${ICON_VERSION}"><link rel="apple-touch-icon" href="${esc(base)}/icon-192.png?v=${ICON_VERSION}">`
 export const fontLinks = (base) => `<link rel="preload" href="${esc(base)}/vendor/fonts/Archivo-latin-wght.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="${esc(base)}/vendor/fonts/SpaceMono-latin-400.woff2" as="font" type="font/woff2" crossorigin>`
 // a person who chose a language on any page keeps it on the pages they reach without one in the address (the live page keeps it the same way)
-export const LANG_SCRIPT = `<script>try{var q=new URLSearchParams(location.search),l=localStorage.getItem('ckbpulse.lang');if(!q.get('lang')&&/^(en|pt|zh)$/.test(l)&&l!==document.documentElement.lang.slice(0,2)){q.set('lang',l);location.replace(location.pathname+'?'+q+location.hash)}}catch(e){}</script>`
+export const LANG_SCRIPT = ours(`<script>try{var q=new URLSearchParams(location.search),l=localStorage.getItem('ckbpulse.lang');if(!q.get('lang')&&/^(en|pt|zh)$/.test(l)&&l!==document.documentElement.lang.slice(0,2)){q.set('lang',l);location.replace(location.pathname+'?'+q+location.hash)}}catch(e){}</script>`)
 export const menuHead = (base) => `${LANG_SCRIPT}${LOOK_META}${iconLinks(base)}${fontLinks(base)}<link rel="stylesheet" href="${esc(base)}/theme.css"><link rel="stylesheet" href="${esc(base)}/menu.css">${MIGRATE_SCRIPT}${THEME_SCRIPT}`
 export const menuScript = (base) => `<script type="module" src="${esc(base)}/menu.js"></script>`
 // a reading page opens with a small label, a large title whose *starred* words are lit, and one line under it
@@ -48,9 +49,9 @@ nav.crumbs li[aria-current]{color:var(--fg);overflow:hidden;text-overflow:ellips
 @media print{nav.crumbs{display:none}}
 `
 // the numbers count up from nothing when they come into view; the real number is in the page, and is the last thing written
-export const countScript = (sel) => `<script>(function(){var els=document.querySelectorAll('${sel}');if(!els.length||matchMedia('(prefers-reduced-motion: reduce)').matches||!('IntersectionObserver' in window))return
+export const countScript = (sel) => ours(`<script>(function(){var els=document.querySelectorAll('${sel}');if(!els.length||matchMedia('(prefers-reduced-motion: reduce)').matches||!('IntersectionObserver' in window))return
 var run=function(){els.forEach(function(e){var to=+e.dataset.n,t0=null;e.textContent='0';(function f(t){if(t0===null)t0=t;var k=Math.min(1,(t-t0)/1100);e.textContent=k<1?String(Math.round(to*(1-Math.pow(1-k,3)))):String(to);if(k<1)requestAnimationFrame(f)})(performance.now())})}
-var io=new IntersectionObserver(function(es){if(es[0].isIntersecting){io.disconnect();run()}});io.observe(els[0])})()</script>`
+var io=new IntersectionObserver(function(es){if(es[0].isIntersecting){io.disconnect();run()}});io.observe(els[0])})()</script>`)
 export function crumbs(t, { base, lang, trail }) {
   const at = (p) => `${base}${p}${p.includes('?') ? '&' : '?'}lang=${lang}`
   const items = [[t('bc.live'), '/live'], ...trail]

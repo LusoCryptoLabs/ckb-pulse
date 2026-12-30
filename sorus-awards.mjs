@@ -25,7 +25,7 @@ export class Awards {
     }
     const done = [], missing = [];
     for (const { what, list } of groups.values()) {
-      const collection = mine.find((c) => c.organizer === me && c.name === what.name) ?? null;
+      const collection = mine.find((c) => c.organizer === me && (what.id ? c.id === what.id : c.name === what.name)) ?? null;
       const has = new Map();
       // the first one counts, and a burned one too: whoever burned a badge is not given it again
       if (collection) for (const b of await this.sorus.badgesIn(collection.id)) if (!has.has(b.owner)) has.set(b.owner, b.number);

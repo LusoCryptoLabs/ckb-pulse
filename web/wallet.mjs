@@ -1,4 +1,4 @@
-// The wallet button of the year badge, in the browser: choose a wallet, then sign the proof the server asks for. Built
+// The wallet button of the account page, in the browser: choose a wallet, then sign the proof the server asks for. Built
 // into public/wallet.js by scripts/build-wallet.mjs, and loaded only when the button is pressed.
 import { ccc } from '@ckb-ccc/connector'
 import { CellulaWalletSigner } from 'cellula-sdk'

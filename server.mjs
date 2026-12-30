@@ -9,6 +9,8 @@ import { personMarks, isAI, start, snapshot, repoDetail, propose, proposal, high
 import { trends, repoRows, arrivals, rhythm, personYear, ecosystemYear, loadHistory } from './history.mjs'
 import { wrappedHome, wrappedPage, wrappedOf, wrappedYear, wr, LOGIN } from './wrapped.mjs'
 import { startBadges } from './badges.mjs'
+import { accountOn } from './public/menu.js'
+import { ours, policy } from './csp.mjs'
 import { repoBadge, personBadge, allBadge } from './badge.mjs'
 import { earnedEmblem } from './emblem.mjs'
 import { initVisits, hit, here, visits, count, mcpUse } from './visits.mjs'
@@ -73,8 +75,8 @@ const BUILD = buildId()
 // three.js and d3 are served under the hash of their folder (/vendor/<VENDOR>/...): a browser keeps them a year, and a
 // new copy of the folder has a new address
 const VENDOR = buildId(path.join(ROOT, 'vendor'))
-const INDEX = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace('__BUILD__', BUILD).replaceAll('__VENDOR__', VENDOR).replace('<!--migrate-->', MIGRATE_SCRIPT).replace('<!--look-->', LOOK_META).replace('<!--theme-->', THEME_SCRIPT)
-const FIBER = fs.readFileSync(path.join(ROOT, 'fiber.html'), 'utf8').replace('__BUILD__', BUILD).replaceAll('__VENDOR__', VENDOR).replace('<!--migrate-->', MIGRATE_SCRIPT).replace('<!--look-->', LOOK_META).replace('<!--theme-->', THEME_SCRIPT)
+const INDEX = ours(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace('__BUILD__', BUILD).replaceAll('__VENDOR__', VENDOR).replace('<!--migrate-->', MIGRATE_SCRIPT).replace('<!--look-->', LOOK_META).replace('<!--theme-->', THEME_SCRIPT))
+const FIBER = ours(fs.readFileSync(path.join(ROOT, 'fiber.html'), 'utf8').replace('__BUILD__', BUILD).replaceAll('__VENDOR__', VENDOR).replace('<!--migrate-->', MIGRATE_SCRIPT).replace('<!--look-->', LOOK_META).replace('<!--theme-->', THEME_SCRIPT))
 
 // share cards: pictures drawn on demand, kept ten minutes per address
 const LANGS = ['en', 'pt', 'zh'], PERIODS = ['day', 'week', 'month']
@@ -113,7 +115,7 @@ function page(req, url) {
   const tags = [['og:type', 'website'], ['og:site_name', 'CKB Pulse'], ['og:title', title], ['og:description', desc], ['og:image', img], ['og:image:width', '1200'], ['og:image:height', '630'], ['og:url', base + url.pathname + url.search]]
     .map(([k, v]) => `<meta property="${k}" content="${attr(v)}">`).join('\n') +
     `\n<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:title" content="${attr(title)}">\n<meta name="twitter:description" content="${attr(desc)}">\n<meta name="twitter:image" content="${attr(img)}">`
-  return INDEX.replace('<!--og-->', tags)
+  return INDEX.replace('<!--og-->', tags + (badges ? '\n<meta name="pulse-account" content="1">' : ''))
 }
 // one person's Wrapped from what Pulse keeps; AI accounts are left out of everyone else's place
 const t0 = (lang) => words(lang)
@@ -171,6 +173,7 @@ function sendText(req, res, status, headers, body, key) {
     const u = new URL(req.url, 'http://x')
     body = withSeo(body, { base: baseOf(req), pathname: u.pathname, query: u.searchParams })
   }
+  if (typeof body === 'string' && /^text\/html/.test(headers['content-type'] || '')) headers = { 'content-security-policy': policy(body), 'x-content-type-options': 'nosniff', ...headers }
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(body)
   let e = key && packed.get(key)
   if (!e) { e = { tag: etag(buf) }; if (key) packed.set(key, e) }
@@ -216,6 +219,7 @@ if (!OFFLINE) startImpact({ repos: () => snapshot().repos, dir: DATA_DIR })
 if (!OFFLINE) startForum({ dir: DATA_DIR, known: knownRepos })
 // the year badge (badges.mjs): null, and its addresses not there, unless it is set up
 const badges = await startBadges({ dir: DATA_DIR, yearOf: wrappedFor, wrappedYear, offline: OFFLINE, ipOf, build: BUILD }).catch((err) => { console.warn('badges off:', err.message); return null })
+accountOn(!!badges)
 if (OFFLINE) loadHistory(DATA_DIR) // the long history is read from disk only; start() loads it when polling
 // the app icon, drawn once: four cells, two lit
 const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#121212"/><rect x="1.5" y="1.5" width="6.2" height="6.2" fill="#F4F1EB"/><rect x="8.3" y="1.5" width="6.2" height="6.2" fill="#5a5a56"/><rect x="1.5" y="8.3" width="6.2" height="6.2" fill="#5a5a56"/><rect x="8.3" y="8.3" width="6.2" height="6.2" fill="#E10600"/></svg>'
@@ -396,9 +400,9 @@ function handle(req, res) {
     hit('forum', ipOf(req), req.headers['user-agent'])
     return sendText(req, res, 200, { 'content-type': TYPES['.html'], 'cache-control': 'public, max-age=300', vary: LANG_VARY }, forumPage({ lang: langOf(url.searchParams, req), base: baseOf(req), url: `${baseOf(req)}/forum`, data: forumNow(), group: url.searchParams.get('c') }))
   }
-  if (badges && url.pathname.startsWith('/badges/')) {
+  if (badges && /^\/(badges\/|account(\/|$))/.test(url.pathname)) {
     const missing = () => { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found') }
-    if (req.method === 'GET') hit('badges', ipOf(req), req.headers['user-agent'])
+    if (req.method === 'GET' && url.pathname === '/account') hit('badges', ipOf(req), req.headers['user-agent'])
     badges.handle(req, res, url, { base: baseOf(req), lang: langOf(url.searchParams, req) }).then((r) => { if (r === false) missing() }).catch((err) => { console.warn('badges', err.message); if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' }); res.end('error') })
     return
   }

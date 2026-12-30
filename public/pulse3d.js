@@ -3,7 +3,7 @@
 // Data: /api/state (7 days of compact history, highlights, groups), /api/stream (live), /api/repo (one project).
 // three.js comes only when the scene is first shown (loadScene): the bars, what a phone shows, never need its 370 kB
 import { WORDS, FAMILY, KIND_FAMILY, TAGS, groupName } from './words.js'
-import { menuHtml, viewsHtml, shareTargets } from './menu.js'
+import { menuHtml, viewsHtml, shareTargets, accountHtml, accountOn } from './menu.js'
 import { softwareRenderer } from './quality.js'
 import { cardUrl, pullAction, handleTap } from './nav.js'
 
@@ -1204,6 +1204,7 @@ function flyTo(x, z, dist = 14) {
 }
 function flyHome() { if (!has3d) return; flight = { from: { p: camera.position.clone(), t: controls.target.clone() }, to: { p: home.p.clone(), t: home.t.clone() }, t: 0 } }
 $('btn-home').addEventListener('click', () => { closeDrawer(); flyHome() })
+matchMedia('(max-width: 860px)').addEventListener('change', window.seatTools) // index.html
 function stepFlight(dt) {
   if (!flight) return
   flight.t = Math.min(1, flight.t + dt / 1.2)
@@ -1728,7 +1729,8 @@ function applyLang() {
   for (const el of document.querySelectorAll('a[data-href]')) el.href = `${el.dataset.href}${el.dataset.href.includes('?') ? '&' : '?'}lang=${LANG}`
   for (const el of document.querySelectorAll('[data-t-label]')) { el.setAttribute('aria-label', t(el.dataset.tLabel)); el.title = t(el.dataset.tLabel) }
   $('q').placeholder = innerWidth <= 860 ? t('search') : innerWidth < 1200 ? t('searchShort') : t('search')
-  $('menu-slot').innerHTML = menuHtml(t, { lang: LANG, current: 'live', looks: true }); document.dispatchEvent(new Event('pm:drawn'))
+  accountOn(!!document.querySelector('meta[name="pulse-account"]'))
+  $('menu-slot').innerHTML = accountHtml(t, { lang: LANG }) + menuHtml(t, { lang: LANG, current: 'live', looks: true }); document.dispatchEvent(new Event('pm:drawn'))
   $('views-slot').innerHTML = viewsHtml(t, { lang: LANG, current: 'live' })
   for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG))
   $('legend').innerHTML = FAMS.map((f) => `<span><i data-f="${f}" style="background-color:var(--f-${f})"></i>${esc(t('famLong.' + f))}</span>`).join('') + `<span><i data-f="auto" style="background-color:var(--mut)"></i>${esc(t('automaticLong'))}</span>`

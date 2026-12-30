@@ -88,7 +88,7 @@ export function wrappedOf({ year, py, marks = [], impact = null, libs = [], less
 }
 
 // weeks in the year so far (a finished year has 52)
-const weeksOf = (year, now) => { const y = new Date(now).getUTCFullYear(); if (year < y) return 52; const start = Date.UTC(year, 0, 1); return Math.max(1, Math.min(52, Math.ceil((now - start) / (7 * 864e5)))) }
+export const weeksOf = (year, now) => { const y = new Date(now).getUTCFullYear(); if (year < y) return 52; const start = Date.UTC(year, 0, 1); return Math.max(1, Math.min(52, Math.ceil((now - start) / (7 * 864e5)))) }
 
 // twelve columns, the busiest one in the signal colour; values in the hover title and in the text under it
 function monthBars(t, values, hi = -1) {
@@ -102,7 +102,7 @@ function monthBars(t, values, hi = -1) {
 }
 
 const WR_CSS = `main{max-width:760px}
-.wr{display:grid;gap:14px;margin:18px 0}
+.wr{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin:18px 0}
 .slide{background:var(--surface);border:1px solid var(--edge);padding:26px 22px;display:flex;flex-direction:column;justify-content:center;gap:10px}
 .slide.first{min-height:42vh}.slide .k{font:500 12px var(--font-num,monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
 .slide .big{font:800 clamp(64px,18vw,128px)/0.95 var(--font-ui,system-ui,sans-serif);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
@@ -120,14 +120,14 @@ form.wrf button{justify-self:start;min-height:44px;padding:0 22px;border:0;backg
 @media (min-width:640px){form.wrf{grid-template-columns:1fr auto;align-items:end}.nums{grid-template-columns:repeat(4,1fr)}}
 .sub{color:var(--mut);font-size:14px}`
 
-export function shell({ lang, base, url, here, title, desc, img, share, body, head = '' }) {
+export function shell({ lang, base, url, here, title, desc, img, share, body, head = '', current = 'wrapped' }) {
   const t = words(lang)
   const og = [['og:type', 'website'], ['og:site_name', 'CKB Pulse'], ['og:title', title], ['og:description', desc], ...(img ? [['og:image', img], ['og:image:width', '1200'], ['og:image:height', '630']] : [])]
     .map(([k, v]) => `<meta property="${k}" content="${esc(v)}">`).join('') + (img ? `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${esc(img)}">` : '')
   return `<!doctype html><html lang="${lang === 'zh' ? 'zh-CN' : lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}"><meta name="robots" content="noindex">${og}
 ${menuHead(base)}<style>${CSS}${WR_CSS}</style>${head}</head><body><main>
-${pageBar(t, { base, lang, current: 'wrapped', here, share })}
+${pageBar(t, { base, lang, current, here, share })}
 ${body}
 ${pageFoot(t, url)}
 </main>${menuScript(base)}</body></html>`
@@ -169,7 +169,7 @@ export function wrappedPage({ lang, base, url, x, eco, avatar = '', badge = fals
     `<section class="slide"><div class="mid">${esc(place)}</div>${x.ai ? '' : `<p>${esc(w('place', { rank: x.rank, n: x.people }))}</p>`}<p>${esc(x.arrived ? w('arrived', { month: w.month(x.since) }) : w('since', { month: w.month(x.since) }))}</p></section>`,
   ]
   if (x.marks.length || x.lessons) slides.push(`<section class="slide">${x.marks.length ? `<span class="k">${esc(w('marks', { year: x.year }))}</span><ul class="chips">${x.marks.map((m) => `<li>${esc(w('mk_' + m.id))}</li>`).join('')}</ul>` : ''}${x.lessons ? `<p>${esc(x.lessons === 1 ? w('lesson1') : w('lessons', { n: x.lessons }))}</p>` : ''}</section>`)
-  if (badge && !x.ai) slides.push(`<section class="slide"><div class="mid">${esc(w('badge'))}</div><p>${esc(w('badgeHelp'))}</p><p><a href="${esc(base)}/badges/year?lang=${lang}" rel="nofollow">${esc(w('badgeGo'))}</a></p></section>`)
+  if (badge && !x.ai) slides.push(`<section class="slide"><div class="mid">${esc(w('badge'))}</div><p>${esc(w('badgeHelp'))}</p><p><a href="${esc(base)}/account?lang=${lang}#badge" rel="nofollow">${esc(w('badgeGo'))}</a></p></section>`)
   const here = `/wrapped/${x.login}`, img = `${base}/og/wrapped.png?login=${encodeURIComponent(x.login)}&lang=${lang}&y=${x.year}&c=${x.commits}`
   const body = `${crumbs(t, { base, lang, trail: [[w('nav'), '/wrapped'], [x.login, null]] })}
 <div class="wr">${slides.join('\n')}

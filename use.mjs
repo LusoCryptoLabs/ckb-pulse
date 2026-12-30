@@ -8,6 +8,7 @@ import { LESSON_TOOL_INFO, agentRule } from './lessons.mjs'
 // what a CKB project copies to .github/workflows/ckb-lessons.yml (LusoCryptoLabs/ckb-pulse-action)
 const ACTION_YML = ['name: CKB lessons', 'on:', '  pull_request:', 'permissions:', '  contents: read', '  pull-requests: write', 'jobs:', '  lessons:', '    runs-on: ubuntu-latest', '    steps:', '      - uses: LusoCryptoLabs/ckb-pulse-action@v1'].join('\n')
 import { FIBER_PAUSED, today } from './public/menu.js'
+import { ours } from './csp.mjs'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const install = (base) => `claude mcp add --transport http ckb-pulse ${base}/mcp`
@@ -26,8 +27,8 @@ ul.api li:last-child,ul.tools li:last-child{border:0}ul.api span,ul.tools span{c
 .go button.cp{padding:7px 14px;border-radius:999px;border:1px solid var(--edge);background:var(--surface);color:var(--fg);font:700 14px var(--font-ui,sans-serif);cursor:pointer;min-height:44px}.badge img{display:block;margin:10px 0 4px;max-width:100%;height:auto}`
 
 // copies the text a button carries; where the browser will not, the command stays selectable above
-const COPY_SCRIPT = `<script>document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button[data-cmd]');if(!b||!navigator.clipboard)return
-navigator.clipboard.writeText(b.dataset.cmd).then(function(){var w=b.textContent;b.textContent=b.dataset.done;setTimeout(function(){b.textContent=w},1600)}).catch(function(){})})</script>`
+const COPY_SCRIPT = ours(`<script>document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button[data-cmd]');if(!b||!navigator.clipboard)return
+navigator.clipboard.writeText(b.dataset.cmd).then(function(){var w=b.textContent;b.textContent=b.dataset.done;setTimeout(function(){b.textContent=w},1600)}).catch(function(){})})</script>`)
 export function usePage({ lang, base, url, img = '' }) {
   const t = words(lang), L = `lang=${lang}`
   const title = `CKB Pulse · ${t('use.title')}`, desc = t('use.lead')
