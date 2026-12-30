@@ -11,11 +11,11 @@ const hash = (token) => crypto.createHash('sha256').update(String(token)).digest
 /** Written whole, and readable by this process only. */
 export function writeWhole(file, text) { fs.writeFileSync(file + '.tmp', text, { mode: 0o600 }); fs.renameSync(file + '.tmp', file) }
 
-/** A session: { h, uid, login, made, via: 'github' | 'wallet', start, seen, githubAt }. */
+/** A session: { h, uid, login, made, start, seen, githubAt }. */
 export function sessionStore(dir, clock = Date.now) {
   const file = path.join(dir, 'sessions.json')
   let list = []
-  try { list = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {} // lost, everyone enters again
+  try { list = JSON.parse(fs.readFileSync(file, 'utf8')).filter((s) => s.githubAt) } catch {} // lost, everyone enters again
   const live = (s) => clock() - s.seen < UNUSED && clock() - s.start < LONGEST
   const save = () => { list = list.filter(live); writeWhole(file, JSON.stringify(list)) }
   return {
@@ -26,11 +26,11 @@ export function sessionStore(dir, clock = Date.now) {
       return s
     },
     /** Gives the token for the browser. */
-    open({ uid, login, made, via }) {
+    open({ uid, login, made }) {
       const token = crypto.randomBytes(32).toString('base64url'), now = clock()
       const mine = list.filter((x) => x.uid === uid).sort((a, b) => a.seen - b.seen)
       if (mine.length >= EACH) { const out = new Set(mine.slice(0, mine.length - EACH + 1)); list = list.filter((x) => !out.has(x)) }
-      list.push({ h: hash(token), uid, login, made, via, start: now, seen: now, githubAt: via === 'github' ? now : 0 }); save()
+      list.push({ h: hash(token), uid, login, made, start: now, seen: now, githubAt: now }); save()
       return token
     },
     has: (s) => !!s && list.includes(s) && live(s),
