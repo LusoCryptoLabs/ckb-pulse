@@ -1,10 +1,10 @@
-// The organizer's part of a year badge, on the testnet: makes the collection and names who may issue in it. Run away
+// The organizer's part of a badge, on the testnet: makes the collection and names who may issue in it. Run away
 // from the server, whose key can then only issue. Sends nothing without --send.
-//   ORGANIZER_KEY_FILE=<file> node scripts/badges-setup.mjs <year> <testnet address of the issuer> [--send]
+//   ORGANIZER_KEY_FILE=<file> node scripts/badges-setup.mjs <year, or lessons-1, lessons-5, lessons-25> <testnet address of the issuer> [--send]
 import fs from 'node:fs'
 import { ccc } from '@ckb-ccc/core'
 import { Sorus } from 'ckb-sorus'
-import { describe } from '../badges.mjs'
+import { describe, levelOf } from '../badges.mjs'
 
 /** Makes what is missing: the collection, then the issuer. Again with everything there, it does nothing. */
 export async function setUp({ sorus, signer, year, issuer, send, log = console.log }) {
@@ -19,7 +19,7 @@ export async function setUp({ sorus, signer, year, issuer, send, log = console.l
 
 if (process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/badges-setup.mjs')) {
   const [year, address] = process.argv.slice(2).filter((a) => !a.startsWith('--')), client = new ccc.ClientPublicTestnet({ url: 'https://testnet.ckb.dev/' })
-  if (!/^20\d\d$/.test(year) || !address) throw new Error('usage: badges-setup.mjs <year> <issuer address> [--send]')
+  if (!(/^20\d\d$/.test(year) || levelOf(year)) || !address) throw new Error('usage: badges-setup.mjs <year | lessons-1 | lessons-5 | lessons-25> <issuer address> [--send]')
   const signer = new ccc.SignerCkbPrivateKey(client, fs.readFileSync(process.env.ORGANIZER_KEY_FILE, 'utf8').trim())
   console.log('PULSE_BADGES_ORGANIZER', (await signer.getRecommendedAddressObj()).script.hash())
   console.log(await setUp({ sorus: Sorus.testnet(client), signer, year, issuer: (await ccc.Address.fromString(address, client)).script.hash(), send: process.argv.includes('--send') }) ?? 'nothing was sent')
