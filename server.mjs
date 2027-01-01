@@ -9,6 +9,9 @@ import { personMarks, isAI, start, snapshot, repoDetail, propose, proposal, high
 import { trends, repoRows, arrivals, rhythm, personYear, ecosystemYear, loadHistory } from './history.mjs'
 import { wrappedHome, wrappedPage, wrappedOf, wrappedYear, wr, LOGIN } from './wrapped.mjs'
 import { startBadges } from './badges.mjs'
+import { isAutomaticAuthor } from './config.mjs'
+import { lessonAuthors } from './lesson-authors.mjs'
+import { teachersOf } from './lesson-badge.mjs'
 import { accountOn } from './public/menu.js'
 import { ours, policy } from './csp.mjs'
 import { repoBadge, personBadge, allBadge } from './badge.mjs'
@@ -217,8 +220,12 @@ const OFFLINE = process.env.PULSE_OFFLINE === '1'
 if (!OFFLINE) startDigest({ leaders: highlightsNow, news, groupOf, publicUrl: PUBLIC_URL, forum: () => forumBrief(forumNow()) })
 if (!OFFLINE) startImpact({ repos: () => snapshot().repos, dir: DATA_DIR })
 if (!OFFLINE) startForum({ dir: DATA_DIR, known: knownRepos })
-// the year badge (badges.mjs): null, and its addresses not there, unless it is set up
-const badges = await startBadges({ dir: DATA_DIR, yearOf: wrappedFor, wrappedYear, offline: OFFLINE, ipOf, build: BUILD }).catch((err) => { console.warn('badges off:', err.message); return null })
+// who wrote the fixes behind the public lessons, without bots, AI accounts and who asked to leave
+const openLessons = () => { const data = loadLessons(DATA_DIR, 'public-lessons.json'); return data?.version === 1 && Array.isArray(data.lessons) ? visible(data).lessons : [] }
+const authors = process.env.PULSE_BADGES ? lessonAuthors({ dir: DATA_DIR, lessons: openLessons, token: process.env.GITHUB_TOKEN, offline: OFFLINE }) : null
+const taughtBy = (uid) => teachersOf(openLessons(), authors?.of() ?? {}, (login) => isAutomaticAuthor(login) || isAI(login)).get(uid) ?? null
+// the badges (badges.mjs): null, and their addresses not there, unless they are set up
+const badges = await startBadges({ dir: DATA_DIR, yearOf: wrappedFor, wrappedYear, taughtBy, offline: OFFLINE, ipOf, build: BUILD }).catch((err) => { console.warn('badges off:', err.message); return null })
 accountOn(!!badges)
 if (OFFLINE) loadHistory(DATA_DIR) // the long history is read from disk only; start() loads it when polling
 // the app icon, drawn once: four cells, two lit

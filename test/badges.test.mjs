@@ -10,7 +10,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { encodeYear, decodeYear, isOf, yearCard } from '../year-badge.mjs'
-import { openYear, claimStore, round, startBadges, collectionName } from '../badges.mjs'
+import { openYear, claimStore, round, startBadges, collectionName, lessonsKey, describe } from '../badges.mjs'
+import { LEVELS, encodeLessons, isLessonsOf } from '../lesson-badge.mjs'
 import { accountPage } from '../account-page.mjs'
 import { wrappedYear } from '../wrapped.mjs'
 import { Awards } from '../sorus-awards.mjs'
@@ -170,11 +171,11 @@ test('only a linked wallet gets it, asked for on this page and nowhere else, onc
 })
 
 // the wallet steps, with the judge played here: it takes a proof that carries the nonce asked for and the lock
-async function site({ links = [], claims = [], gone = [], now = Date.now(), prover } = {}) {
+async function site({ links = [], claims = [], gone = [], now = Date.now(), prover, taughtBy, collections, env = {} } = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'badges-')); fs.writeFileSync(path.join(d, 'badges.json'), JSON.stringify({ claims, links, gone })); if (gone.length) fs.writeFileSync(path.join(d, 'account.key'), 'k')
   const clock = { now }, judged = []
   prover ??= { busy: () => false, verify: async (j) => { judged.push(j); return j.tx.nonce === j.expect.nonce && j.tx.args === j.lock.args ? { ok: true, reason: '' } : { ok: false, reason: 'signature' } } }
-  const b = await startBadges({ env: { PULSE_GITHUB_ID: 'cid', PULSE_GITHUB_SECRET: 's3cret', PULSE_BADGES_KEY: '0x' + '22'.repeat(32), PULSE_BADGES_ORGANIZER: ME, PULSE_BADGES: 'send', PULSE_GITHUB_WEB: `http://127.0.0.1:${hubPort}`, PULSE_GITHUB_API: `http://127.0.0.1:${hubPort}` }, dir: d, yearOf: (l) => ({ ...X, login: l }), wrappedYear: (t) => { const x = new Date(t); return x.getUTCMonth() === 0 ? x.getUTCFullYear() - 1 : x.getUTCFullYear() }, offline: true, log() {}, clock: () => clock.now, prover })
+  const b = await startBadges({ env: { PULSE_GITHUB_ID: 'cid', PULSE_GITHUB_SECRET: 's3cret', PULSE_BADGES_KEY: '0x' + '22'.repeat(32), PULSE_BADGES_ORGANIZER: ME, PULSE_BADGES: 'send', ...env, PULSE_GITHUB_WEB: `http://127.0.0.1:${hubPort}`, PULSE_GITHUB_API: `http://127.0.0.1:${hubPort}` }, dir: d, taughtBy, collections, yearOf: (l) => ({ ...X, login: l }), wrappedYear: (t) => { const x = new Date(t); return x.getUTCMonth() === 0 ? x.getUTCFullYear() - 1 : x.getUTCFullYear() }, offline: true, log() {}, clock: () => clock.now, prover })
   const s = http.createServer((q, r) => b.handle(q, r, new URL(q.url, base), { base, lang: 'en' }).then((x) => { if (x === false) { r.writeHead(404); r.end() } }))
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); s.unref(); const base = `http://127.0.0.1:${s.address().port}`
   const call = (p, { cookie = '', body, origin = base } = {}) => fetch(base + p, { redirect: 'manual', method: body === undefined ? 'GET' : 'POST', headers: { cookie, ...(body === undefined ? {} : { origin, 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -292,4 +293,48 @@ test('what is not a testnet address, or too much, is refused; a full judge says 
   assert.equal((await s.post('/badges/prove', { nonce: a.nonce, tx: {} }, c)).status, 200)
   for (let i = 0; i < 30; i++) await s.post('/badges/ask', { address: 'x' }, c)
   assert.equal((await s.post('/badges/ask', { address: 'x' }, c)).status, 429); s.end()
+})
+
+// the badges of lessons
+const IDS = Object.fromEntries(LEVELS.map((n) => [lessonsKey(n), W(n)])), SEVEN = { lessons: 7, projects: 3, first: '2026-03-02' }
+test('the lessons badges are not offered until their collections are there, and the trial never opens with send', async () => {
+  for (const [o, want] of [[{}, false], [{ env: { PULSE_BADGES_LESSONS: '1' } }, false], [{ collections: { ...IDS, [lessonsKey(25)]: undefined } }, false], [{ env: { PULSE_BADGES_LESSONS: '1', PULSE_BADGES: 'rehearse' } }, true], [{ collections: IDS }, true]]) {
+    const s = await site({ links: [link(1, 'Alice')], taughtBy: () => SEVEN, ...o }), c = await s.enter('ana')
+    assert.equal(/id="lessons"/.test(await (await s.call('/account', { cookie: c })).text()), want, JSON.stringify(o))
+    await s.call('/account/lessons', { cookie: c, body: {} }); assert.equal(s.data().claims.length, want ? 2 : 0); s.end()
+  }
+})
+test('each level reached is asked for once, by the GitHub number and not by the login', async () => {
+  let n = 7
+  const s = await site({ now: Date.UTC(2026, 5, 1), links: [link(1, 'Alice'), link(4, 'carol', W(4))], collections: IDS, taughtBy: (uid) => (uid === 1 ? { ...SEVEN, lessons: n } : null) })
+  const c = await s.enter('ana'), d = await s.enter('carol'), page = async (x) => (await s.call('/account', { cookie: x })).text(), ask = (x, o) => s.call('/account/lessons', { cookie: x, body: {}, origin: o })
+  assert.match(await page(c), /Get my 2 badges/); assert.match(await page(d), /No lesson from you yet/)
+  assert.equal((await ask(c, 'https://evil.example')).status, 403); await ask(d); await ask(''); assert.deepEqual(s.data().claims, [])
+  await Promise.all([ask(c), ask(c)]); await ask(c)
+  assert.deepEqual(s.data().claims.map((x) => [x.uid, x.year, x.owner, isLessonsOf(x.content, 'alice')]), [[1, 'lessons-1', OWNER, true], [1, 'lessons-5', OWNER, true]])
+  assert.match(await page(c), /On its way/)
+  n = 25; for (const x of s.b.store.waiting()) s.b.store.done(x, { collection: 'id', number: 3, hash: '0x3' })
+  const h = await page(c); assert.match(h, /Get my badge</); assert.match(h, /5 fixes that taught CKB something/); await ask(c); assert.equal(s.data().claims.length, 3)
+  await s.call('/account/delete', { cookie: c, body: {} }); const again = await s.enter('ana'); s.b.store.join(link(1, 'Alice')); await ask(again)
+  assert.deepEqual([s.data().claims.map((x) => x.year), s.data().gone.map((g) => g.year)], [['lessons-25'], ['lessons-1', 'lessons-5']]); s.end()
+})
+test('without a wallet there is nothing to ask for, and a wallet with the badge of another gets no second', async () => {
+  const s = await site({ collections: IDS, taughtBy: () => SEVEN }), c = await s.enter('ana')
+  const h = await (await s.call('/account', { cookie: c })).text(); assert.match(h, /Connect your wallet first/); assert.ok(!h.includes('/account/lessons'))
+  await s.call('/account/lessons', { cookie: c, body: {} }); assert.deepEqual(s.data().claims, [])
+  s.b.store.join(link(1, 'Alice')); s.b.store.add({ year: 'lessons-5', uid: 9, login: 'x', owner: OWNER, content: encodeLessons({ ...SEVEN, login: 'x' }, 5), number: null })
+  assert.equal((await s.call('/account/lessons', { cookie: c, body: {} })).status, 400); assert.equal(s.data().claims.length, 1); s.end()
+})
+test('a round puts each level and the year in a collection of its own', async () => {
+  const t = setup(), store = claimStore(t.dir), key = (x) => t.sorus.cols.find((c) => c.name === collectionName(x))
+  for (const x of [2026, 'lessons-1', 'lessons-5']) t.sorus.cols.push({ id: collectionName(x), name: collectionName(x), organizer: ME, bound: true, badges: [] })
+  // the chain of these tests issues in its first collection: here, in the one it is asked for
+  t.sorus.issue = (_, id, to) => ({ async send() { const c = t.sorus.cols.find((x) => x.id === id); return { collection: id, hash: '0xabc', issued: to.map((x) => ({ owner: x.to, number: c.badges.push({ owner: x.to, content: x.content, number: c.badges.length + 1 }) })) } } })
+  const awards = new Awards({ sorus: t.sorus, signer: { getRecommendedAddressObj: async () => ({ script: { hash: () => ME } }) }, describe }), go = (st) => round({ store: st, sorus: t.sorus, organizer: ME, awards, send: true, log: () => {} })
+  const all = (st) => { st.add(t.claim(1, 'ana')); for (const n of [1, 5]) st.add({ ...t.claim(1, 'ana'), year: lessonsKey(n), content: encodeLessons({ ...SEVEN, login: 'ana' }, n) }) }
+  all(store); await go(store); assert.equal(store.waiting().length, 0)
+  assert.deepEqual([key(2026), key('lessons-1'), key('lessons-5')].map((c) => c.badges.length), [1, 1, 1]); assert.ok(isOf(key(2026).badges[0].content, 'ana')); assert.ok(isLessonsOf(key('lessons-5').badges[0].content, 'ana'))
+  assert.deepEqual(store.given(1).map((c) => c.year), [2026, 'lessons-5', 'lessons-1'])
+  fs.rmSync(path.join(t.dir, 'badges.json')); const lost = claimStore(t.dir); all(lost); await go(lost)
+  assert.equal(t.sorus.cols.reduce((n, c) => n + c.badges.length, 0), 3, 'with the file lost, no second')
 })

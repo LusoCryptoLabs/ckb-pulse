@@ -1,4 +1,4 @@
-// The account of a person, and the year badge. They prove a GitHub login, link the CKB wallet they prove is theirs, see
+// The account of a person, and the badges: their year, and the lessons their fixes became (lesson-badge.mjs). They prove a GitHub login, link the CKB wallet they prove is theirs, see
 // what it holds, and may ask for the numbers of their year as a badge of Sorus (https://github.com/LusoCryptoLabs/sorus),
 // on the CKB testnet. The badge stays with that wallet, which pays nothing and can burn it. The way
 // in is always GitHub. The link is kept here and shown to nobody; the badge is public, so asking for it is a step apart.
@@ -9,6 +9,8 @@
 //   PULSE_BADGES_ORGANIZER                 the lock hash of the organizer, whose key is not here: it makes the collection
 //                                          of a year and names the issuer (scripts/badges-setup.mjs)
 //   PULSE_BADGES=rehearse | send           rehearse: the pages answer, a node runs the scripts and nothing is sent
+// The lessons badges are offered once their collections are in COLLECTIONS; PULSE_BADGES_LESSONS=1 offers them before
+// that, to try the pages, and never does with `send`.
 //
 // Links and claims are kept in DATA_DIR/badges.json, the sessions in DATA_DIR/sessions.json (sessions.mjs). A person is
 // their GitHub number, never the login, which can change hands. The GitHub token is used once, to read who the person is,
@@ -16,7 +18,8 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { encodeYear, isOf } from './year-badge.mjs'
+import { encodeYear, isOf as isYearOf } from './year-badge.mjs'
+import { LEVELS, reached, encodeLessons, isLessonsOf } from './lesson-badge.mjs'
 import { accountPage } from './account-page.mjs'
 import { sessionStore, writeWhole, networkOf, limiter, LONGEST } from './sessions.mjs'
 import { balances } from './balance.mjs'
@@ -27,10 +30,14 @@ import { proofs, template, TESTNET, PROOF_AGE } from './wallet-proof.mjs'
 const OPENS = 8 // of January: GitHub's weekly counts are read again within seven days of the year's end
 const RECENT = 10 * 60e3 // linking a wallet and deleting the data ask for a GitHub login this recent
 const MAX = 10_000
-/** The collection of each year, by its id. Nothing is given in a year that is not here: the setup prints the id. */
+/** What a badge is for: a year (2026), or a level of lessons ('lessons-5'). The claims keep it in `year`. */
+export const lessonsKey = (level) => `lessons-${level}`
+export const levelOf = (key) => LEVELS.find((n) => lessonsKey(n) === key) ?? null
+const isOf = (key, content, login) => (levelOf(key) ? isLessonsOf : isYearOf)(content, login)
+/** The collection of each, by its id. Nothing is given in one that is not here: the setup prints the id. */
 export const COLLECTIONS = { 2026: '0x41d27482eb2598b9e25769a51c8dc172812149c5ebf57d3789965a530c3eeec3' }
-export const collectionName = (year) => `CKB Pulse Year ${year}`
-export const describe = (_, year) => ({ name: collectionName(year), max: MAX, about: { kind: 'badge', url: 'https://pulse.lusocryptolabs.com/wrapped', content: 'ckb-pulse/year/1' } })
+export const collectionName = (key) => (levelOf(key) ? `CKB Pulse Lessons ${levelOf(key)}` : `CKB Pulse Year ${key}`)
+export const describe = (_, key) => ({ name: collectionName(key), max: MAX, about: levelOf(key) ? { kind: 'badge', url: 'https://pulse.lusocryptolabs.com/learned', content: 'ckb-pulse/lessons/1' } : { kind: 'badge', url: 'https://pulse.lusocryptolabs.com/wrapped', content: 'ckb-pulse/year/1' } })
 /** The year whose badge can be asked for: the last one, from 8 January. Null at other times. */
 export const openYear = (year, now = Date.now()) => { const d = new Date(now); return year === d.getUTCFullYear() - 1 && now >= Date.UTC(year + 1, 0, OPENS) ? year : null }
 export const opensOn = (year) => `${year + 1}-01-${String(OPENS).padStart(2, '0')}`
@@ -58,7 +65,7 @@ export function claimStore(dir) {
   return {
     all: () => list,
     of: (year, who) => list.find((c) => c.year === year && c.uid === who.uid && c.after !== 'erase') || null,
-    given: (uid) => list.filter((c) => c.uid === uid && c.number != null && c.after !== 'erase').sort((a, b) => b.year - a.year),
+    given: (uid) => list.filter((c) => c.uid === uid && c.number != null && c.after !== 'erase').sort((a, b) => !!levelOf(a.year) - !!levelOf(b.year) || (levelOf(b.year) ?? b.year) - (levelOf(a.year) ?? a.year)),
     had: (year, uid) => gone.some((g) => g.year === year && g.code === code(uid, year)) || list.some((c) => c.year === year && c.uid === uid && c.after === 'erase'),
     /** Whether this badge is known to be of somebody else. */
     ofAnother: (year, number, uid) => list.some((c) => c.year === year && c.number === number && c.uid !== uid) || gone.some((g) => g.year === year && g.number === number && g.code !== code(uid, year)),
@@ -88,13 +95,13 @@ export async function round({ store, sorus, organizer, awards, send, log, ids = 
     if (!col) continue
     const there = await sorus.badgesIn(col.id)
     for (const c of waiting.filter((x) => x.year === year)) {
-      const his = there.find((b) => isOf(b.content, c.login))
+      const his = there.find((b) => isOf(year, b.content, c.login))
       if (his && store.ofAnother(year, his.number, c.uid)) { store.drop(c); log({ year }, 'badge claim dropped: that login was of another account') }
       else if (his) store.done(c, { collection: col.id, number: his.number, hash: (await sorus.history(col.id, his.number))[0]?.hash ?? null })
       else if (there.some((b) => b.owner === c.owner)) { store.drop(c); log({ year }, 'badge claim dropped: that wallet has the badge of another login') }
     }
   }
-  const list = store.waiting().map((c) => ({ id: `${c.year}:${c.uid}`, kind: 'year', detail: String(c.year), owner: c.owner, content: c.content }))
+  const list = store.waiting().map((c) => ({ id: `${c.year}:${c.uid}`, kind: levelOf(c.year) ? 'lessons' : 'year', detail: String(c.year), owner: c.owner, content: c.content }))
   if (!list.length) return
   if (!send) { for (const w of (await awards.rehearse(list)).would) log({ name: w.name, creates: w.creates, badges: w.owners.length, fee: String(w.fee), cycles: String(w.cycles), bytes: w.bytes }, 'badges rehearsed, nothing sent'); return }
   const { done, failed } = await awards.give(list)
@@ -104,8 +111,9 @@ export async function round({ store, sorus, organizer, awards, send, log, ids = 
 
 const say = (o, m) => console.log('badges', m, JSON.stringify(o))
 
-/** `yearOf(login, year)`: what the Wrapped page shows of a login, or null. */
-export async function startBadges({ env = process.env, dir, yearOf, wrappedYear, offline = false, log = say, fetcher = fetch, clock = Date.now, ipOf = () => '', build = '', prover = proofs() }) {
+/** `yearOf(login, year)`: what the Wrapped page shows of a login, or null. `taughtBy(uid)`: what the GitHub account of that
+ *  number taught, { lessons, projects, first }, or null. */
+export async function startBadges({ env = process.env, dir, yearOf, wrappedYear, taughtBy = () => null, collections = COLLECTIONS, offline = false, log = say, fetcher = fetch, clock = Date.now, ipOf = () => '', build = '', prover = proofs() }) {
   const id = env.PULSE_GITHUB_ID, secret = env.PULSE_GITHUB_SECRET, key = env.PULSE_BADGES_KEY, mode = env.PULSE_BADGES, organizer = String(env.PULSE_BADGES_ORGANIZER || '').toLowerCase()
   if (!id || !secret || !key || !/^0x[0-9a-f]{64}$/.test(organizer) || !['rehearse', 'send'].includes(mode)) return null
   const send = mode === 'send', web = env.PULSE_GITHUB_WEB || 'https://github.com', api = env.PULSE_GITHUB_API || 'https://api.github.com'
@@ -113,10 +121,22 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
   const [{ ccc }, { Sorus }, { Awards }] = await Promise.all([import('@ckb-ccc/core'), import('ckb-sorus'), import('./sorus-awards.mjs')])
   const client = new ccc.ClientPublicTestnet({ url: 'https://testnet.ckb.dev/' })
   const store = claimStore(dir), sorus = Sorus.testnet(client), signer = new ccc.SignerCkbPrivateKey(client, key)
-  const awards = new Awards({ sorus, signer, describe: (k, y) => ({ ...describe(k, y), id: COLLECTIONS[y] ?? 'none' }), organizer })
+  const awards = new Awards({ sorus, signer, describe: (k, y) => ({ ...describe(k, y), id: collections[y] ?? 'none' }), organizer })
   const sessions = sessionStore(dir, clock), money = balances({ client: new ccc.ClientPublicTestnet({ url: 'https://testnet.ckb.dev/', fallbacks: [] }), clock })
   /** The year that is open. PULSE_BADGES_YEAR opens one by hand, to try the pages; it never does with `send`. */
   const open = () => (!send && env.PULSE_BADGES_YEAR ? Number(env.PULSE_BADGES_YEAR) : openYear(wrappedYear(clock()), clock()))
+  const teaching = LEVELS.every((n) => collections[lessonsKey(n)]) || (!send && env.PULSE_BADGES_LESSONS === '1')
+  /** What a person taught and the badges of it: those that can be asked for now, and those on their way. The account is known
+   *  by its number, so a login that changed hands brings nothing. Null while these badges are not offered. */
+  const taught = (who) => {
+    if (!teaching) return null
+    const x = taughtBy(who.uid), levels = reached(x?.lessons ?? 0)
+    return {
+      lessons: x?.lessons ?? 0, next: LEVELS.find((n) => n > (x?.lessons ?? 0)) ?? null,
+      waiting: LEVELS.map((n) => store.of(lessonsKey(n), who)).filter((c) => c && c.number == null),
+      can: levels.filter((n) => !store.of(lessonsKey(n), who) && !store.had(lessonsKey(n), who.uid)).map((n) => ({ key: lessonsKey(n), content: encodeLessons({ ...x, login: who.login }, n, clock()) })),
+    }
+  }
   /** What can be said of a person who proved a login: their claim, the numbers of their year, or why there are none. */
   const stand = (who, year) => {
     const claim = store.of(year, who)
@@ -155,7 +175,7 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
     const enter = (who) => { if (s) sessions.end(s); return set(IN, sessions.open(who), LONGEST / 1000) }
     const page = (status, o = {}) => {
       const season = open(), year = season ?? wrappedYear(clock())
-      const html = accountPage({ lang, base, send, build, year, open: season !== null, s, recent: recent(s), until: s ? sessions.ends(s) : 0, linked: s && store.link(s.uid), given: s ? store.given(s.uid) : [], ...(s ? stand(s, year) : {}), ...o })
+      const html = accountPage({ lang, base, send, build, year, open: season !== null, s, recent: recent(s), until: s ? sessions.ends(s) : 0, linked: s && store.link(s.uid), given: s ? store.given(s.uid) : [], taught: s && taught(s), ...(s ? stand(s, year) : {}), ...o })
       res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'content-security-policy': policy(html, { wallets: true }), 'referrer-policy': 'same-origin', ...(token && !s ? { 'set-cookie': out } : {}) })
       res.end(html)
     }
@@ -198,7 +218,7 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
     }
     if (req.method !== 'POST') return false
     if (url.pathname === '/badges/ask' || url.pathname === '/badges/prove') return walletStep(req, res, url, { base, lang, s })
-    const act = url.pathname.match(/^\/account\/(out|out-all|unlink|delete|badge)$/)?.[1]
+    const act = url.pathname.match(/^\/account\/(out|out-all|unlink|delete|badge|lessons)$/)?.[1]
     if (!act) return false
     // the forms of this page only: another site cannot send them, whatever the browser does with the cookie
     if (!same(req.headers.origin || '', new URL(base).origin)) return page(403)
@@ -212,6 +232,13 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
       if (!recent(s)) return go(`${base}/badges/start?lang=${lang}&to=delete`)
       store.erase(s.uid, sending); if (linked) money.forget(linked.owner); sessions.endAll(s.uid)
       return go(`${account}&e=deleted`, [out])
+    }
+    if (act === 'lessons') {
+      const list = linked ? taught(s)?.can ?? [] : []
+      if (!list.length) return go(account)
+      if (list.some((x) => store.wallet(x.key, linked.owner))) return page(400, { e: 'taken' })
+      for (const x of list) store.add({ year: x.key, login: s.login, uid: s.uid, address: linked.address, owner: linked.owner, content: x.content, at: clock(), number: null })
+      return go(`${account}#lessons`)
     }
     const year = open()
     if (year === null) return go(account)
@@ -269,10 +296,10 @@ export async function startBadges({ env = process.env, dir, yearOf, wrappedYear,
 
   let running = false, sending = false, seen = ''
   const tick = async () => {
-    const now = store.waiting().map((c) => c.uid).join()
+    const now = store.waiting().map((c) => `${c.year}:${c.uid}`).join()
     if (running || !now || (!send && now === seen)) return
     running = true; sending = send
-    try { await round({ store, sorus, organizer, awards, send, log, ids: COLLECTIONS }); seen = now } catch (e) { log({ err: e.message }, 'round failed') } finally { running = sending = false; store.settle() }
+    try { await round({ store, sorus, organizer, awards, send, log, ids: collections }); seen = now } catch (e) { log({ err: e.message }, 'round failed') } finally { running = sending = false; store.settle() }
   }
   if (!offline) setInterval(tick, 20e3).unref()
   return { open, handle: answer, store, sessions }

@@ -66,7 +66,7 @@ export function lessonsCard(content, { login = '', number = 0, words = {} } = {}
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 770 770" font-family="Archivo,Arial,Helvetica,sans-serif" fill="#F4F1EB" role="img" aria-label="${esc(`${name} ${d.level} ${what}`.trim())}"><rect width="770" height="770" rx="28" fill="#121212"/>`
     + `<text x="50" y="76" font-size="18" letter-spacing="1.6" ${mono}><tspan font-weight="700">CKB PULSE</tspan>${number ? `<tspan ${mut}> #${Number(number)}</tspan>` : ''}</text>` + T(720, 76, W.kind, 18, `${mono} font-weight="700" letter-spacing="1.6" ${end}`)
     + (name ? T(50, 140, name, name.length > 30 ? 20 : name.length > 20 ? 24 : 32, 'font-weight="700"') : '') + art
-    + T(44, 590, d.level, 140, 'font-weight="900" letter-spacing="-4"') + T(d.level > 9 ? 226 : 146, 586, what, 26, mut)
+    + T(44, 590, d.level, 140, 'font-weight="900" letter-spacing="-4"') + T(d.level > 9 ? 244 : 152, 586, what, 26, mut)
     + '<rect x="50" y="626" width="670" height="1" fill="#2b2b2b"/>'
     + T(50, 680, d.lessons, 40, 'font-weight="800"') + T(50, 708, W.lessons, 18, mut)
     + T(330, 680, d.projects, 40, 'font-weight="800"') + T(330, 708, W.projects, 18, mut)
