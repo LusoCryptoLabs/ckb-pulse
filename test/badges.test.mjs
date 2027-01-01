@@ -12,6 +12,7 @@ import path from 'node:path'
 import { encodeYear, decodeYear, isOf, yearCard } from '../year-badge.mjs'
 import { openYear, claimStore, round, startBadges, collectionName } from '../badges.mjs'
 import { accountPage } from '../account-page.mjs'
+import { wrappedYear } from '../wrapped.mjs'
 import { Awards } from '../sorus-awards.mjs'
 import { networkOf, limiter, sessionStore } from '../sessions.mjs'
 import { balances } from '../balance.mjs'
@@ -84,7 +85,7 @@ test('a file that cannot be read is not written over', () => {
 })
 
 // the pages, on a server, with GitHub played here
-const YEAR = new Date().getUTCFullYear(), week = (d) => Math.floor(Date.parse(d) / 1000)
+const YEAR = wrappedYear(), week = (d) => Math.floor(Date.parse(d) / 1000)
 const free = () => new Promise((r) => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)) }) })
 const USERS = { ana: { login: 'Alice', id: 1, created_at: '2015-01-01T00:00:00Z' }, taken: { login: 'bob', id: 2, created_at: `${YEAR}-06-01T00:00:00Z` }, none: { login: 'nobody', id: 3, created_at: '2015-01-01T00:00:00Z' }, carol: { login: 'carol', id: 4, created_at: '2015-01-01T00:00:00Z' } }
 const ADDR = 'ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqgez3evatadtjwvdwvxc7y90rmlef0yzwgl6m55t'

@@ -13,7 +13,7 @@ const { loadHistory, personYear, ecosystemYear } = await import('../history.mjs'
 const { wrappedOf, wrappedYear, wrappedPage, wrappedHome, LOGIN } = await import('../wrapped.mjs')
 
 const week = (d) => Math.floor(Date.parse(d) / 1000)
-const YEAR = new Date().getUTCFullYear()
+const YEAR = wrappedYear()
 const at = (md) => week(`${YEAR}-${md}T00:00:00Z`)
 const HISTORY = { repos: {
   'a/one': { at: Date.now(), rows: [[at('01-07'), 'Alice', 5], [at('03-04'), 'Alice', 7], [at('03-04'), 'bob', 1], [week(`${YEAR - 1}-06-03T00:00:00Z`), 'bob', 4], [at('02-04'), 'dependabot[bot]', 50]] },
