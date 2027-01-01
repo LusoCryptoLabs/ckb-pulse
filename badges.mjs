@@ -35,7 +35,12 @@ export const lessonsKey = (level) => `lessons-${level}`
 export const levelOf = (key) => LEVELS.find((n) => lessonsKey(n) === key) ?? null
 const isOf = (key, content, login) => (levelOf(key) ? isLessonsOf : isYearOf)(content, login)
 /** The collection of each, by its id. Nothing is given in one that is not here: the setup prints the id. */
-export const COLLECTIONS = { 2026: '0x41d27482eb2598b9e25769a51c8dc172812149c5ebf57d3789965a530c3eeec3' }
+export const COLLECTIONS = {
+  2026: '0x41d27482eb2598b9e25769a51c8dc172812149c5ebf57d3789965a530c3eeec3',
+  'lessons-1': '0xafe16f6b8f3d8bbb0834c5ecdc66f7495174a8bd65938b0ffc3bfd32fc5d61fe',
+  'lessons-5': '0xf2544227dce44c2dc5ffb645defeb7fb2aa169525b6eff076ceb354ad25051b4',
+  'lessons-25': '0x484bea294be2747dac0e330d9a2490533c11c730e6923f520a01a4cd7300a97f',
+}
 export const collectionName = (key) => (levelOf(key) ? `CKB Pulse Lessons ${levelOf(key)}` : `CKB Pulse Year ${key}`)
 export const describe = (_, key) => ({ name: collectionName(key), max: MAX, about: levelOf(key) ? { kind: 'badge', url: 'https://pulse.lusocryptolabs.com/learned', content: 'ckb-pulse/lessons/1' } : { kind: 'badge', url: 'https://pulse.lusocryptolabs.com/wrapped', content: 'ckb-pulse/year/1' } })
 /** The year whose badge can be asked for: the last one, from 8 January. Null at other times. */

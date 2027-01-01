@@ -298,7 +298,7 @@ test('what is not a testnet address, or too much, is refused; a full judge says 
 // the badges of lessons
 const IDS = Object.fromEntries(LEVELS.map((n) => [lessonsKey(n), W(n)])), SEVEN = { lessons: 7, projects: 3, first: '2026-03-02' }
 test('the lessons badges are not offered until their collections are there, and the trial never opens with send', async () => {
-  for (const [o, want] of [[{}, false], [{ env: { PULSE_BADGES_LESSONS: '1' } }, false], [{ collections: { ...IDS, [lessonsKey(25)]: undefined } }, false], [{ env: { PULSE_BADGES_LESSONS: '1', PULSE_BADGES: 'rehearse' } }, true], [{ collections: IDS }, true]]) {
+  for (const [o, want] of [[{ collections: {} }, false], [{ collections: {}, env: { PULSE_BADGES_LESSONS: '1' } }, false], [{ collections: { ...IDS, [lessonsKey(25)]: undefined } }, false], [{ collections: {}, env: { PULSE_BADGES_LESSONS: '1', PULSE_BADGES: 'rehearse' } }, true], [{ collections: IDS }, true]]) {
     const s = await site({ links: [link(1, 'Alice')], taughtBy: () => SEVEN, ...o }), c = await s.enter('ana')
     assert.equal(/id="lessons"/.test(await (await s.call('/account', { cookie: c })).text()), want, JSON.stringify(o))
     await s.call('/account/lessons', { cookie: c, body: {} }); assert.equal(s.data().claims.length, want ? 2 : 0); s.end()
