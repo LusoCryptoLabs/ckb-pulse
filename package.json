@@ -21,6 +21,11 @@
     "ckb-ward": "0.10.0",
     "web-push": "^3.6.7"
   },
+  "overrides": {
+    "ethers": {
+      "ws": "^8.23.4"
+    }
+  },
   "devDependencies": {
     "@ckb-ccc/connector": "2.3.2",
     "cellula-sdk": "0.3.22",
